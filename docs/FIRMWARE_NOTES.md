@@ -258,3 +258,14 @@ type 0 or a bad validity word keeps the ROM code.
 * The state-machine timeout (about 2 s, M) resets to idle without touching flash. The app waits it out (4.5 s) before the next begin after a failure that came after the ACK, then retries the page.
 * Reads end in a state that needs END; the next begin is NACKed until END or the timeout.
 * A write right after opcode `0x20` can be silently skipped (live-LED flag). The app never sends `0x20`.
+
+## Fn layer, wireless, battery, screen, macros (round 4, subagent static RE; notes in its scratch file c_misc.md)
+
+* Key path: Fn swap `0x2fea`, mode/BT keys `0x2cd8`, LED/screen keys `0x2798`, then the flash keymap `0x24de`. The built-ins come from a ROM table at `0x1477c` (variants `0x147c0`, `0x14804`, `0x1483a` by OS mode `0x2000004c`), so flash entries on those positions are dead. Built-ins: Fn+Q/W/E BT slots 1-3, Fn+R 2.4G, Fn+T "USB cable" screen only, Fn+Esc lighting reset (long press), Fn+LGui Win lock (OS mode 0/2), Fn+PgUp effect, Fn+PgDn colour, Fn+Up/Down brightness, Fn+Left/Right speed, Fn+,/./; second light state (unknown), Fn+-/=/Enter on-screen menu navigation.
+* Post-keymap codes (H on code flow, never tried on hardware): a type-2 entry with usage 0x92-0x99 gives Alt+Tab, Alt+Esc, Win+E, Win+Tab, Win+Q, Ctrl+Up; 0xAF is the Fn latch; 0xB0-0xCF are consumer usages via the ROM table at `0x14880` (incl. brightness up/down 0xCE/0xCF, calculator, mail); 0xA8-0xAA system keys.
+* Entry types: 1 mouse, 2 keyboard, 3 consumer, 4 system, 5 vendor, 6 macro, 7 unknown, 8+ swallowed.
+* Mode state: `0xde` 0 USB, 1 BT, 2 2.4G (M); `0xdf` BT slot; OS mode `0x4c` (0-3) is set from the on-screen menu and stored in flash page 0x8000, which has no HID access.
+* Battery % comes from an external fuel-gauge chip over bit-banged I2C (0xC6/0xC7, CW2015-style: reg 4 = SOC %), read about every 300 ticks. The screen draws it locally and sends it to the radio module (UART frame 0xA7). The host can read only the 0xF6 bucket 0-5. No percentage, charging flag, connection mode or OS mode goes to the host on any path.
+* Screen: only 0x72 image upload (256-byte header, 64,800 bytes per frame), 0x28 clock, and 0x38 (never send). No brightness, on/off or page opcode. Menu text is bitmaps in external flash; the "Volume" menu item is undetermined (no buzzer driver or volume-key sender found; menu handlers 0x11d2e/0x11e24/0x11e98/0x11f04 not traced).
+* Macros: about 333 events total (3072 bytes minus the 400-byte table, 8 bytes each), no 60-step limit, one running at a time. Delay field is 28 bits (app uses 8). Event types 0x30 keyboard, 0x10 mouse buttons, 0x20 wheel. Run modes 0 once, 1 `count` times, 2 repeat until pressed again, 3 repeat while held, 4 step per click (M/L).
+* Polling rate and NKRO are fixed.
