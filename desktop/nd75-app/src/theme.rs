@@ -152,15 +152,27 @@ pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
     } else {
         (LINE, FAINT)
     };
-    ui.add_enabled(
+    // The shadow goes under the button, so reserve its place first.
+    let slot = ui.painter().add(egui::Shape::Noop);
+    let r = ui.add_enabled(
         enabled,
         egui::Button::new(RichText::new(text).color(color))
             .fill(fill)
             .stroke(Stroke::NONE)
             .corner_radius(CornerRadius::same(12))
             .min_size(Vec2::new(0.0, 32.0)),
-    )
-    .on_hover_cursor(egui::CursorIcon::PointingHand)
+    );
+    if enabled {
+        let shadow = egui::Shadow {
+            offset: [0, 5],
+            blur: 14,
+            spread: 0,
+            color: Color32::from_rgba_unmultiplied(0x00, 0x8b, 0x77, 80),
+        };
+        ui.painter()
+            .set(slot, shadow.as_shape(r.rect, CornerRadius::same(12)));
+    }
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 /// Bordered button on a light fill.
