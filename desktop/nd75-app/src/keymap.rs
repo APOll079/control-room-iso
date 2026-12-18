@@ -706,7 +706,7 @@ impl KeymapTab {
         for _ in &layout.fixed_keys {
             ui.add_space(6.0);
             ui.label(
-                RichText::new("Chilkey sold an ISO keyboard and built software with no entry for its ISO key. Total garbage, Chilkey.")
+                RichText::new("This key can't be changed, because Chilkey sold an ISO keyboard and built software with no entry for its ISO key. Total garbage, Chilkey.")
                 .color(MUTED)
                 .size(13.5),
             );
