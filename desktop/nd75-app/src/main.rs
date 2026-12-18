@@ -26,7 +26,7 @@ use std::sync::mpsc::Receiver;
 use eframe::egui::{self, RichText, Sense, Stroke, Vec2};
 use nd75_data::layout::{layout, LayoutDef, Variant};
 use nd75_data::legends::LegendSet;
-use theme::{medium, semibold, MUTED, TEXT, TEXT_2};
+use theme::{medium, semibold, MUTED, TEXT_2};
 use worker::{Cmd, Event, Worker};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -289,15 +289,15 @@ impl App {
                     ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 36.0), Sense::click());
                 let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let cr = egui::CornerRadius {
-                    nw: 6,
-                    ne: 6,
+                    nw: 12,
+                    ne: 12,
                     sw: 0,
                     se: 0,
                 };
                 let p = ui.painter();
                 let color = if on {
                     p.rect_filled(rect, cr, theme::BG);
-                    TEXT
+                    theme::ACCENT
                 } else if r.hovered() {
                     p.rect_filled(rect, cr, HEADER_HOVER);
                     light
