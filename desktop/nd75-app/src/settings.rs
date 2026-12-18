@@ -107,8 +107,8 @@ impl SettingsTab {
         };
 
         theme::panel(ui, |ui| {
-            row(ui, "Clock", "", |ui| {
-                if theme::primary(ui, "Set the clock", true).clicked() {
+            row(ui, "Sync clock", "", |ui| {
+                if theme::primary(ui, "Sync", true).clicked() {
                     let n = chrono::Local::now();
                     let t = ClockTime {
                         year: n.year() as u16,
@@ -121,7 +121,7 @@ impl SettingsTab {
                     };
                     config("clock", time_sync_payload(&t), &mut self.results);
                 }
-                self.result(ui, "clock", "Sent. Check the keyboard's screen.");
+                self.result(ui, "clock", "Synced.");
             });
 
             row(

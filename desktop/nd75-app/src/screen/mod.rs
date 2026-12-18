@@ -39,6 +39,7 @@ use widgets::{
 
 /// About how much bigger than the screen's own pixels the preview is drawn.
 const PREVIEW_SCALE: f32 = 1.6;
+const PREVIEW_SUPERSAMPLE: u32 = 4;
 const BEZEL: Color32 = Color32::from_rgb(0x1c, 0x1b, 0x19);
 const BEZEL_PAD: f32 = 12.0;
 
@@ -1258,11 +1259,25 @@ impl ScreenTab {
             _ => self.render().map(|c| c.rgba),
         };
         let rgba = rgba.unwrap_or_else(|| [0u8, 0, 0, 255].repeat(SCREEN_WIDTH * SCREEN_HEIGHT));
-        let img = ColorImage::from_rgba_unmultiplied([SCREEN_WIDTH, SCREEN_HEIGHT], &rgba);
+        // The screen is only 135x240, so smooth it up for the preview.
+        let img = match image::RgbaImage::from_raw(SCREEN_WIDTH as u32, SCREEN_HEIGHT as u32, rgba)
+        {
+            Some(small) => {
+                let big = image::imageops::resize(
+                    &small,
+                    SCREEN_WIDTH as u32 * PREVIEW_SUPERSAMPLE,
+                    SCREEN_HEIGHT as u32 * PREVIEW_SUPERSAMPLE,
+                    image::imageops::FilterType::Lanczos3,
+                );
+                let size = [big.width() as usize, big.height() as usize];
+                ColorImage::from_rgba_unmultiplied(size, big.as_raw())
+            }
+            None => return,
+        };
         match &mut self.tex {
-            Some(t) => t.set(img, TextureOptions::NEAREST),
+            Some(t) => t.set(img, TextureOptions::LINEAR),
             None => {
-                self.tex = Some(ctx.load_texture("screen-preview", img, TextureOptions::NEAREST))
+                self.tex = Some(ctx.load_texture("screen-preview", img, TextureOptions::LINEAR))
             }
         }
     }

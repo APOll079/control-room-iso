@@ -707,7 +707,7 @@ impl KeymapTab {
             ui.add_space(6.0);
             ui.label(
                 RichText::new(format!(
-                    "The dashed {} {} key can't be changed here.",
+                    "Chilkey shipped an ISO board and forgot the ISO key. The dashed {} {} key still works, you just can't change it.",
                     f.label,
                     f.sublabel.unwrap_or("")
                 ))

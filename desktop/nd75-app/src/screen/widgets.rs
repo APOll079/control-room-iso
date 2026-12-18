@@ -619,13 +619,7 @@ pub fn render_weather(view: WeatherView, c: &Colors, page: WeatherPage) -> Canva
     cv.text(tag, 10.0, 8.0, 11.0, true, HAlign::Left, top, c.fg, 1.0);
     // Keep the place clear of the "WEATHER" tag, unlike the web's fixed cut.
     let room = w - 20.0 - text_width(tag, 11.0, true) - 8.0;
-    let mut place: String = d
-        .place
-        .split(',')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_uppercase();
+    let mut place: String = d.place.to_uppercase();
     while text_width(&place, 11.0, true) > room && place.pop().is_some() {}
     cv.text(
         &place,
