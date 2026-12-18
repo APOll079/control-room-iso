@@ -227,10 +227,13 @@ keyboard.
 - Fn layer: the official tool stores plain keys on the Fn layer too (Fn+A
   sends A); the board shows built-in Fn functions (red) only where the Fn slot
   is empty.
-- Every key can be edited or dragged, including the Fn key and the
-  built-in Fn-layer keys (owner's call; remapping Fn can lose the Fn layer,
-  fix by writing a saved config back). Official-profile import still skips
-  those keys.
+- Every key can be edited or dragged except the built-in Fn-layer
+  functions (BT, RGB effect/colour, brightness, speed, Reset, X). Static RE
+  (FIRMWARE_NOTES.md, "Fn-layer built-ins"): they are tied to the physical
+  position through a ROM table, flash entries there are never read, and they
+  work only while Fn is held, so no key can be given them. The Fn key itself
+  is editable; whether the firmware honours that entry is unconfirmed.
+  Official-profile import skips those keys and the Fn key.
 - Macro run-mode/count live in the **key binding** (`[6,idx,mode,count]`),
   not in the macro data. Writing macros replaces **all** macros.
 - Macro recording handles egui `Event::Copy/Cut/Paste` (otherwise Ctrl+C

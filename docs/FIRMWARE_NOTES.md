@@ -230,3 +230,21 @@ would trigger the same blocks; leave [0] at 0.
 Hardware test, one byte at a time: read page with 0x16, change one byte, write with
 0x17 (other 63 bytes and the AA 55 terminator unchanged), read back, restore the
 same way. Back up first (Keymap, Save config).
+
+## Fn-layer built-ins (subagent static RE; full notes were in its scratch file)
+
+The built-ins cannot be assigned to other keys (H). The ROM scancode table at
+0x146d4 gives each position a code; with Fn held, 0x2fea swaps it for the Fn byte
+from a ROM table (0x1477c, 0x147c0, 0x14804, 0x1483a by layout). Handlers 0x2cd8
+and 0x2798 act on those codes before the flash keymap (0x24de) is consulted, and a
+flash type-2 entry writes its code after both have run. So flash entries on
+built-in positions are dead, and no base-layer code equals a built-in code.
+
+Codes by Fn position (values H, names M): EA/EB/EC = BT1/2/3 (Fn+Q/W/E), F6 = 2.4G
+(Fn+R), F5 = USB (Fn+T), D2 = Reset (long press), D3 = RGB effect (PgUp), DA =
+colour (PgDn), D4/D5 = brightness, D7/D6 = speed (arrows), D1 = Win lock toggle,
+DF on the ISO "#" key (L). The firmware has only three BT slots; the app's BT4/BT5
+labels probably are 2.4G and USB (M).
+
+Entry types: 1 mouse, 2 keyboard, 3 consumer, 5 vendor report, 6 macro, 8+ swallowed;
+type 0 or a bad validity word keeps the ROM code.

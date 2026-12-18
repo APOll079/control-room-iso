@@ -361,9 +361,10 @@ impl KeymapTab {
         }
     }
 
-    /// Whether a key may be dragged. Every key may.
-    fn can_swap(_layer: Layer, _slot: usize) -> bool {
-        true
+    /// Whether a key may be dragged: not the built-in Fn-layer functions, whose
+    /// flash entries the firmware never reads.
+    fn can_swap(layer: Layer, slot: usize) -> bool {
+        !(layer == Layer::Fn && is_fn_locked(slot))
     }
 
     fn open_picker(&mut self, slot: usize) {
@@ -383,6 +384,9 @@ impl KeymapTab {
         self.pending = None;
         self.write = WriteStatus::Idle;
         self.config_note = None;
+        if self.layer == Layer::Fn && is_fn_locked(slot) {
+            return;
+        }
         if matches!(self.read, ReadState::Ok(_)) {
             self.open_picker(slot);
         } else {
@@ -797,7 +801,15 @@ impl KeymapTab {
                     }
                 });
             ui.add_space(10.0);
-            let disabled: Option<String> = if read.is_none() {
+            let disabled: Option<String> = if self.layer == Layer::Fn && is_fn_locked(k.slot) {
+                Some(match fn_default(k.slot) {
+                    Some(d) => format!(
+                        "Fn + this key is {}, built into the keyboard's firmware and tied to this position. Writing a key here has no effect, so it can't be changed. The base layer can still be changed.",
+                        d.name
+                    ),
+                    None => "Built into the keyboard's firmware on the Fn layer. The base layer can still be changed.".into(),
+                })
+            } else if read.is_none() {
                 Some("Read from the keyboard first.".into())
             } else {
                 let problems = read
@@ -1268,10 +1280,9 @@ fn official_target(
     let mut skipped = Vec::new();
     let mut taken = std::collections::HashSet::new();
     for k in &layout.keys {
-        // Importing a file never touches the Fn key or the built-in Fn-layer
-        // keys: the official file stores those differently. Editing them by
-        // hand is allowed.
-        if k.slot == FN_SLOT || (layer == Layer::Fn && is_fn_locked(k.slot)) {
+        // Importing a file never touches the Fn key (the official file stores
+        // it differently) or the built-in Fn-layer keys.
+        if k.slot == FN_SLOT || !KeymapTab::can_swap(layer, k.slot) {
             continue;
         }
         taken.insert(k.slot);
@@ -1487,6 +1498,9 @@ mod tests {
         assert!(swap_patches(&l, Layer::Base, &raw, a, a).is_none());
         assert!(swap_patches(&l, Layer::Base, &raw, a, 143).is_none());
         assert!(KeymapTab::can_swap(Layer::Base, FN_SLOT));
+        let bt1 = (0..143).find(|s| is_fn_locked(*s)).unwrap();
+        assert!(!KeymapTab::can_swap(Layer::Fn, bt1));
+        assert!(KeymapTab::can_swap(Layer::Base, bt1));
     }
 
     #[test]
