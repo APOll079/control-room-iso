@@ -195,7 +195,7 @@ pub struct ShowOpts<'a> {
     /// Press and drag across keys; the keys passed over are reported through
     /// [`take_brush`].
     pub brush: bool,
-    /// Lighting board: unlit keys are dark, the selection ring is neutral and
+    /// Lighting board: the selection ring is neutral and
     /// keys without a keymap slot but with an LED can be coloured.
     pub lighting: bool,
 }
@@ -391,8 +391,6 @@ impl Keyboard<'_> {
                         || opts.selection.is_some_and(|s| s.contains(&k.slot)),
                     dashed: None,
                     text,
-                    dark: opts.lighting && color.is_none(),
-                    lit: opts.lighting && color.is_some(),
                     neutral_ring: opts.lighting,
                 },
                 &shown,
@@ -475,8 +473,6 @@ impl Keyboard<'_> {
                     selected: led.is_some_and(|n| opts.selection.is_some_and(|s| s.contains(&n))),
                     dashed: led.is_none().then(|| case_color.dash()),
                     text: palette(Kind::Alpha).text,
-                    dark: led.is_some() && color.is_none(),
-                    lit: color.is_some(),
                     neutral_ring: opts.lighting,
                 },
                 &legend,
@@ -662,10 +658,6 @@ struct CapStyle {
     /// Outline colour for a key without a slot.
     dashed: Option<Color32>,
     text: Color32,
-    /// Lighting board, no colour: a dark, unlit cap.
-    dark: bool,
-    /// Lighting board, painted: face and legend follow the colour.
-    lit: bool,
     neutral_ring: bool,
 }
 
@@ -684,35 +676,11 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
     let light = st
         .color
         .map(|c| (Color32::from_rgb(c.r(), c.g(), c.b()), c.a() as f32 / 255.0));
-    let dark_cap = st.dark || st.lit;
-    let mut top = if dark_cap {
-        Color32::from_rgb(0x3b, 0x39, 0x36)
-    } else if st.fn_layer {
-        pal.fn_top
-    } else {
-        pal.top
-    };
-    let mut skirt = if dark_cap {
-        Color32::from_rgb(0x28, 0x27, 0x25)
-    } else {
-        pal.skirt
-    };
-    let mut text_c = if st.dark {
-        Color32::from_rgb(0xc9, 0xc5, 0xbc)
-    } else {
-        st.text
-    };
+    let mut top = if st.fn_layer { pal.fn_top } else { pal.top };
+    let mut skirt = pal.skirt;
     if let Some((c, k)) = light {
-        top = lerp(top, c, if dark_cap { 0.85 } else { 0.35 } * k);
-        skirt = lerp(skirt, c, if dark_cap { 0.9 } else { 0.65 } * k);
-        if st.lit {
-            let lum = 0.299 * top.r() as f32 + 0.587 * top.g() as f32 + 0.114 * top.b() as f32;
-            text_c = if lum > 150.0 {
-                Color32::from_rgb(0x1c, 0x1b, 0x19)
-            } else {
-                Color32::from_rgb(0xf2, 0xef, 0xe8)
-            };
-        }
+        top = lerp(top, c, 0.10 * k);
+        skirt = lerp(skirt, c, 0.65 * k);
         for r in geo.parts(true) {
             let glow = Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (150.0 * k) as u8);
             p.rect_filled(
@@ -754,7 +722,7 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
                 sw: 0,
                 se: 0,
             },
-            Color32::from_white_alpha(if dark_cap { 14 } else { 40 }),
+            Color32::from_white_alpha(40),
         );
     }
     if let Some(c) = st.dashed {
@@ -805,12 +773,8 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
     let face = geo.face_top;
     let lx = face.left() + 6.0 * s;
     let max_w = face.width() - 10.0 * s;
-    let text = fade(text_c);
-    let sub = fade(if dark_cap {
-        Color32::from_rgb(0x9a, 0x96, 0x8c)
-    } else {
-        pal.sub
-    });
+    let text = fade(st.text);
+    let sub = fade(pal.sub);
     match &legend.sublabel {
         Some(sl) => {
             p.text(

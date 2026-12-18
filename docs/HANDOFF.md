@@ -384,7 +384,7 @@ key's colour into the brush. The brush colour is separate from the Effects colou
 Gradients (left to right, top to bottom, diagonal) mix in linear light. Recent colours,
 groups and the last effect are stored with the lighting settings. The keyboard's
 per-key page is read once per connection and never replaces unwritten edits. "Not
-written yet" shows next to Write until a write succeeds. Unpainted keys are drawn dark.
+written yet" shows next to Write until a write succeeds.
 
 ISO `<` key: LED slot 111 (LED 85 by the firmware's ROM table, between Left Shift and
 Z). It is colourable in Per key but still not remappable (no keymap slot). Static
