@@ -269,3 +269,12 @@ type 0 or a bad validity word keeps the ROM code.
 * Screen: only 0x72 image upload (256-byte header, 64,800 bytes per frame), 0x28 clock, and 0x38 (never send). No brightness, on/off or page opcode. Menu text is bitmaps in external flash; the "Volume" menu item is undetermined (no buzzer driver or volume-key sender found; menu handlers 0x11d2e/0x11e24/0x11e98/0x11f04 not traced).
 * Macros: about 333 events total (3072 bytes minus the 400-byte table, 8 bytes each), no 60-step limit, one running at a time. Delay field is 28 bits (app uses 8). Event types 0x30 keyboard, 0x10 mouse buttons, 0x20 wheel. Run modes 0 once, 1 `count` times, 2 repeat until pressed again, 3 repeat while held, 4 step per click (M/L).
 * Polling rate and NKRO are fixed.
+
+## Lighting and settings (round 4, subagent static RE; notes in its scratch file b_lighting.md)
+
+* RGB state byte0 = mode + 1 (1..19 select modes 0..18; 0 or 0x80 = per-key; 20 "off" is rejected). Order matches the app's `LIGHTING_MODE_NAMES`. Brightness `[9]`: 0 dark, 1..5 = 0x30/60/90/c0/ff, 6-7 full. Speed index 0..5 scales the frame period 0.64 ... 0.19 (6-7 = 0.10). Colour and rainbow bytes are ignored by Colorful and Spectrum. Direction `[11]` (1 or 2) matters for Scrolling (up/down), Rolling, Rotating, Flowing, Tilt (left/right) and also Colorful, Outward, Shuttle (firmware only, not offered). Mode 19 (off) clears every LED; Fn+PgUp reaches it.
+* Forced indicator LEDs override per-key colours: Caps key white while on, Left Win white while the Win lock is on, Fn blue blink while latched, Q/W/E/R/T blink for BT1/2/3, 2.4G and USB pairing.
+* Settings page: `[0]` bits 5/6 act like `[2]`/`[3]` (keep 0), `[1]` and `[7]` unused, `[9..61]` unused. Sleep `[6]`: 0 off, 1 = 600 counts, 2 (or >= 4) = 3000, 3 = 18000; about 1 / 5 / 30 minutes at 48 MHz (M, 24 MHz would double). The idle countdown only runs in the wireless main loop, so the sleep row does nothing over USB (M-H). Debounce `[8]`: preset 1..5 = 2, 3, 7, 10, 14 scan passes (H); about 4 to 28 ms (pass time L-M).
+* The earlier note "settings `[9]` is brightness" was wrong: it is RGB-state byte `[9]`.
+* ISO `#` key: LED 75, listed at slot 110 (three tables agree, M-H). Slot 67 is LED 55, the ANSI `\` position. The app now uses 110 (was 67). Untested on hardware.
+* Dormant, probably unreachable: an on-keyboard per-key editor with 10 profile slots at flash 0x8080-0x8500. No per-layer lighting, no sleep dimming.

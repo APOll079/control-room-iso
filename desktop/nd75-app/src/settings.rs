@@ -146,19 +146,24 @@ impl SettingsTab {
                 },
             );
 
-            row(ui, "Sleep", "Off, or 1 to 3. Higher waits longer.", |ui| {
-                theme::segmented(
-                    ui,
-                    "",
-                    &mut self.sleep,
-                    &[(0, "Off"), (1, "1"), (2, "2"), (3, "3")],
-                );
-                if theme::secondary(ui, "Apply", true).clicked() {
-                    self.results.remove("sleep");
-                    send(Cmd::SetSleep(self.sleep));
-                }
-                self.result(ui, "sleep", "Applied.");
-            });
+            row(
+                ui,
+                "Sleep",
+                "Off, or 1 to 3. Higher waits longer. Bluetooth and 2.4G only.",
+                |ui| {
+                    theme::segmented(
+                        ui,
+                        "",
+                        &mut self.sleep,
+                        &[(0, "Off"), (1, "1"), (2, "2"), (3, "3")],
+                    );
+                    if theme::secondary(ui, "Apply", true).clicked() {
+                        self.results.remove("sleep");
+                        send(Cmd::SetSleep(self.sleep));
+                    }
+                    self.result(ui, "sleep", "Applied.");
+                },
+            );
 
             for (i, flag) in Flag::ALL.into_iter().enumerate() {
                 let (title, body) = match flag {
