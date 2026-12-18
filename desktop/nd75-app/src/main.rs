@@ -472,6 +472,10 @@ impl eframe::App for App {
             )
             .show(ctx, |ui| {
                 egui::ScrollArea::vertical()
+                    .scroll_source(
+                        egui::scroll_area::ScrollSource::SCROLL_BAR
+                            | egui::scroll_area::ScrollSource::MOUSE_WHEEL,
+                    )
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.set_max_width(1180.0);

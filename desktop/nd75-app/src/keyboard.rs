@@ -192,6 +192,16 @@ pub struct ShowOpts<'a> {
     pub click_lit: bool,
     /// Keys for which this is false can't be clicked.
     pub enabled: fn(usize) -> bool,
+    /// Press and drag across keys; the keys passed over are reported through
+    /// [`take_brush`].
+    pub brush: bool,
+}
+
+/// The keys a brush stroke passed over since the last call, and whether a
+/// new stroke began.
+pub fn take_brush(ctx: &egui::Context) -> (Vec<usize>, bool) {
+    ctx.data_mut(|d| d.remove_temp(egui::Id::new("nd75-brush-hits")))
+        .unwrap_or_default()
 }
 
 impl Default for ShowOpts<'_> {
@@ -200,6 +210,7 @@ impl Default for ShowOpts<'_> {
             selection: None,
             click_lit: false,
             enabled: |_| true,
+            brush: false,
         }
     }
 }
@@ -274,6 +285,20 @@ impl Keyboard<'_> {
         let mut clicked = None;
         let mut rects: Vec<(usize, Rect)> = Vec::new();
         let mut drag_stopped = false;
+        let mut brush_hits: Vec<usize> = Vec::new();
+        let mut brush_began = false;
+        let brush_id = egui::Id::new("nd75-brush-active");
+        let (ptr_down, ptr_pressed, ptr_pos) = ui.input(|i| {
+            (
+                i.pointer.primary_down(),
+                i.pointer.primary_pressed(),
+                i.pointer.interact_pos(),
+            )
+        });
+        let mut brush_active: bool = ui.ctx().data(|d| d.get_temp(brush_id)).unwrap_or(false);
+        if !ptr_down {
+            brush_active = false;
+        }
         let drag_id = egui::Id::new("nd75-key-drag");
         let swappable = |slot: usize| self.swappable.is_some_and(|f| f(slot));
         for k in &l.keys {
@@ -307,6 +332,18 @@ impl Keyboard<'_> {
             };
             let hovered = resp.as_ref().is_some_and(|r| r.hovered());
             rects.push((k.slot, geo.skirt_bounds()));
+            if opts.brush
+                && (opts.enabled)(k.slot)
+                && ptr_pos.is_some_and(|p| geo.skirt_bounds().contains(p))
+            {
+                if ptr_pressed {
+                    brush_active = true;
+                    brush_began = true;
+                }
+                if brush_active {
+                    brush_hits.push(k.slot);
+                }
+            }
             if let Some(r) = &resp {
                 if r.drag_started() {
                     ui.ctx().data_mut(|d| d.insert_temp(drag_id, k.slot));
@@ -359,6 +396,13 @@ impl Keyboard<'_> {
                 }
             }
         }
+
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(brush_id, brush_active);
+            if opts.brush {
+                d.insert_temp(egui::Id::new("nd75-brush-hits"), (brush_hits, brush_began));
+            }
+        });
 
         let mut swap = None;
         let dragged: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id));

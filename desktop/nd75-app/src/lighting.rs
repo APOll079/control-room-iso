@@ -272,17 +272,30 @@ impl LightingTab {
                 selection: per_key.then_some(&self.selection),
                 click_lit: true,
                 enabled: |slot| led_slot(slot).is_some(),
+                brush: per_key,
             },
         );
-        if let Some(slot) = clicked {
-            let m = ui.input(|i| i.modifiers);
-            if m.shift || m.command || m.ctrl {
+        let m = ui.input(|i| i.modifiers);
+        let (hits, began) = crate::keyboard::take_brush(ui.ctx());
+        if m.shift || m.command || m.ctrl {
+            if let Some(slot) = clicked {
                 if !self.selection.remove(&slot) {
                     self.selection.insert(slot);
                 }
-            } else {
-                self.selection = HashSet::from([slot]);
             }
+        } else if !hits.is_empty() {
+            // Pressing and dragging paints the keys passed over.
+            if began {
+                self.selection.clear();
+            }
+            let c = [self.state.color.r, self.state.color.g, self.state.color.b];
+            for slot in hits {
+                self.selection.insert(slot);
+                if let Some(led) = led_slot(slot) {
+                    self.perkey.insert(led, c);
+                }
+            }
+            self.touched = true;
         }
         if per_key {
             self.selection_row(ui, layout);
