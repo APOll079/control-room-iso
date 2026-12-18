@@ -266,16 +266,14 @@ keyboard.
    that (clock fix, lighting favourites/preview, label sets, typed and long
    macros, all new Screen features) is tested against `FakeNd75` only.
    ANSI has only been tested against `FakeNd75`.
-2. Win-Mac / Win lock rows send the 0x28 packet, which firmware V1.01
-   ignores (checked by hand, see FIRMWARE_NOTES.md). A real Win-key lock
-   exists in settings page byte [4] (Windows mode only); not wired up.
-   Other page bytes: [5] Fn latch, [2] block Alt+Tab, [3] block Alt+F4,
-   [1] unused (FIRMWARE_NOTES.md, "round 3"; static RE only). Kept until the owner decides. Sleep now uses the
-   real settings-page mechanism (see the protocol table) instead of the
-   ignored 0x28 packet; its time unit is still not H-confidence (the UI
-   keeps the Off/1/2/3 labels, not minutes), but tracing SysTick's actual
-   init narrowed it to most likely 6 s / 30 s / 3 min (see
-   FIRMWARE_NOTES.md, "round 2").
+2. The Operating system row (Fn+A / Fn+S) sends the 0x28 packet, which
+   firmware V1.01 ignores; no working mechanism is known. Settings has four
+   rows built on settings-page bytes (static RE only, never on hardware):
+   Windows key lock `[4]`, Fn lock `[5]`, Block Alt+Tab `[2]`, Block Alt+F4
+   `[3]` (`Flag` in `settings_page.rs`, one read-modify-write each, applied on
+   click). `[2]`/`[3]` are not loaded at boot, so they reset on power loss.
+   `[1]` is a dead field and is never written. Sleep uses `[6]`; its time
+   unit is probably 6 s / 30 s / 3 min (FIRMWARE_NOTES.md, "round 2").
 3. Long macro delays (> 2.55 s) are split into repeated events; unconfirmed
    on hardware.
 4. Lighting brightness/speed ranges assumed 0–6 (manual: six levels).
