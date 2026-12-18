@@ -374,10 +374,20 @@ manual and the firmware agree: Fn+Q/W/E = BT1-3, Fn+R = 2.4G, Fn+T = USB).
 
 ## Per key tools
 
-Lighting → Per key: press and drag over keys to paint them with the current colour;
-right-click copies a key's colour; quick selects (Letters, F-row, Numbers, Arrows,
-Modifiers, Invert); undo/redo (Ctrl+Z / Ctrl+Y); Clear all; recent colours (8);
-named groups; gradients (left to right, top to bottom). Recent colours and groups are
-stored with the lighting settings. Mirror left/right was left out: key widths differ
-per row, so mirrored keys do not line up. Page scrolling by left-drag is off, and
-the page column is centred in wide windows. Never tried on a real keyboard.
+Lighting → Per key. Paint tool: press and drag over keys to paint them with the
+brush colour (the selection is untouched). Select tool: drag to select; Shift/Ctrl-click
+toggles a key in either tool. Fill paints the selection, black ("Off") removes a
+key's colour, Clear selected / Clear all, Undo/Redo (one step per stroke), quick
+selects (Letters, F-row, Numbers, Arrows, Modifiers, Other) toggle and combine, Invert,
+Ctrl+A / Esc / Delete / Ctrl+Z / Ctrl+Y when no text box has focus. Right-click picks a
+key's colour into the brush. The brush colour is separate from the Effects colour.
+Gradients (left to right, top to bottom, diagonal) mix in linear light. Recent colours,
+groups and the last effect are stored with the lighting settings. The keyboard's
+per-key page is read once per connection and never replaces unwritten edits. "Not
+written yet" shows next to Write until a write succeeds. Unpainted keys are drawn dark.
+
+ISO `<` key: LED slot 111 (LED 85 by the firmware's ROM table, between Left Shift and
+Z). It is colourable in Per key but still not remappable (no keymap slot). Static
+analysis only; hardware test: paint it red and Write. Mirror left/right was left out.
+The ISO `#` key is still mapped to LED slot 67; the same analysis suggests slot 110
+(LED 75) is the real one. Not changed until tested on hardware.

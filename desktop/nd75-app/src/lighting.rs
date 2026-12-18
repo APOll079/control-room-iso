@@ -3,7 +3,7 @@
 use crate::colour_picker::{self, colour_button, PickerState};
 use crate::keyboard::{Keyboard, ShowOpts};
 use crate::light_preview;
-use crate::lighting_tools::{self, Quick};
+use crate::lighting_tools::{self, Direction, Quick};
 use crate::theme::{self, MUTED};
 use crate::worker::Cmd;
 use eframe::egui::{self, Color32, RichText, Ui};
@@ -53,6 +53,13 @@ struct Favourite {
     perkey: Option<PerKeyMap>,
 }
 
+/// What a press on the board does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tool {
+    Paint,
+    Select,
+}
+
 pub struct LightingTab {
     state: RgbState,
     pub status: Option<Result<(), String>>,
@@ -63,26 +70,33 @@ pub struct LightingTab {
     picker: PickerState,
     /// Per-key colours by LED slot.
     perkey: PerKeyMap,
-    /// Selected keys (keymap slots).
+    /// Selected keys (keymap slots; the ISO `<` key uses its LED slot).
     selection: HashSet<usize>,
     /// Read the keyboard's per-key page on the next frame.
     pub need_read: bool,
+    /// The keyboard's per-key page has been read since connecting.
+    perkey_loaded: bool,
+    /// Per-key colours were changed here, so a late read won't replace them.
+    perkey_edited: bool,
     /// Read the keyboard's lighting on the next frame.
     need_rgb: bool,
     /// The user changed a control since connecting; a late read won't overwrite it.
     touched: bool,
-    /// Paint the selection with the current colour on the next frame.
-    paint: bool,
+    /// Something changed that isn't on the keyboard yet.
+    dirty: bool,
     /// The effect to return to when leaving Per key.
     last_effect: u8,
+    tool: Tool,
+    /// The colour painted with in Per key.
+    brush: [u8; 3],
     /// Per-key colour history for undo and redo.
     undo: Vec<PerKeyMap>,
     redo: Vec<PerKeyMap>,
+    /// The colours before the edit in progress.
+    edit_base: Option<PerKeyMap>,
     /// The last colours painted, newest first.
     recent: Vec<[u8; 3]>,
     pending_recent: Option<[u8; 3]>,
-    /// A colour change is in progress (one undo step per drag).
-    paint_open: bool,
     /// Named selections.
     groups: Vec<(String, Vec<usize>)>,
     group_name: String,
@@ -96,9 +110,10 @@ impl LightingTab {
             .as_deref()
             .and_then(parse_stored)
             .unwrap_or((DEFAULT_RGB_STATE, Vec::new()));
-        let (recent, groups) = stored.as_deref().map(parse_extras).unwrap_or_default();
+        let extras = stored.as_deref().map(parse_extras).unwrap_or_default();
         Self {
             picker: PickerState::new([state.color.r, state.color.g, state.color.b]),
+            brush: [state.color.r, state.color.g, state.color.b],
             state,
             status: None,
             sending: false,
@@ -108,41 +123,90 @@ impl LightingTab {
             perkey: perkey.as_deref().and_then(parse_perkey).unwrap_or_default(),
             selection: HashSet::new(),
             need_read: state.mode == MODE_PER_KEY,
+            perkey_loaded: false,
+            perkey_edited: false,
             need_rgb: false,
             touched: false,
-            paint: false,
-            last_effect: 0,
+            dirty: false,
+            last_effect: extras.last_effect,
+            tool: Tool::Paint,
             undo: Vec::new(),
             redo: Vec::new(),
-            recent,
+            edit_base: None,
+            recent: extras.recent,
             pending_recent: None,
-            paint_open: false,
-            groups,
+            groups: extras.groups,
             group_name: String::new(),
             grad_end: [0, 120, 255],
         }
     }
 
-    /// Remember the per-key colours before a change.
-    fn snapshot(&mut self) {
-        if self.undo.last() != Some(&self.perkey) {
-            self.undo.push(self.perkey.clone());
-            if self.undo.len() > 60 {
-                self.undo.remove(0);
+    fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.touched = true;
+        self.status = None;
+    }
+
+    /// Start an edit of the per-key colours; the undo step is recorded when it ends.
+    fn begin_edit(&mut self) {
+        if self.edit_base.is_none() {
+            self.edit_base = Some(self.perkey.clone());
+        }
+    }
+
+    /// Finish the edit in progress: one undo step if anything changed.
+    fn end_edit(&mut self) {
+        if let Some(base) = self.edit_base.take() {
+            if base != self.perkey {
+                self.undo.push(base);
+                if self.undo.len() > 60 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+                self.perkey_edited = true;
+                self.mark_dirty();
             }
         }
-        self.redo.clear();
     }
 
     fn undo_step(&mut self) {
+        self.end_edit();
         if let Some(prev) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.perkey, prev));
+            self.perkey_edited = true;
+            self.mark_dirty();
         }
     }
 
     fn redo_step(&mut self) {
+        self.end_edit();
         if let Some(next) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.perkey, next));
+            self.perkey_edited = true;
+            self.mark_dirty();
+        }
+    }
+
+    /// Paint one LED; black switches it off.
+    fn put(&mut self, led: usize, c: [u8; 3]) {
+        if c == [0, 0, 0] {
+            self.perkey.remove(&led);
+        } else {
+            self.perkey.insert(led, c);
+        }
+    }
+
+    fn paint_selection(&mut self, c: [u8; 3]) {
+        self.begin_edit();
+        for led in self.selection.clone().iter().filter_map(|s| led_slot(*s)) {
+            self.put(led, c);
+        }
+        self.remember_later(c);
+    }
+
+    fn remember_later(&mut self, c: [u8; 3]) {
+        if c != [0, 0, 0] {
+            self.pending_recent = Some(c);
         }
     }
 
@@ -152,10 +216,18 @@ impl LightingTab {
         self.recent.truncate(8);
     }
 
+    fn set_brush(&mut self, c: [u8; 3]) {
+        self.brush = c;
+        self.picker.set(c);
+    }
+
     /// A keyboard connected: load its lighting when the tab is shown.
     pub fn on_connect(&mut self) {
         self.need_rgb = true;
         self.touched = false;
+        self.perkey_loaded = false;
+        self.perkey_edited = false;
+        self.dirty = false;
     }
 
     /// The keyboard's current lighting; ignored once the user has changed something.
@@ -164,7 +236,7 @@ impl LightingTab {
         if self.touched {
             return;
         }
-        if s.mode == MODE_PER_KEY {
+        if s.mode == MODE_PER_KEY && !self.perkey_loaded {
             self.need_read = true;
         }
         self.picker = PickerState::new([s.color.r, s.color.g, s.color.b]);
@@ -180,6 +252,10 @@ impl LightingTab {
     pub fn on_perkey(&mut self, r: Result<Box<Layer9>, String>) {
         match r {
             Ok(page) => {
+                self.perkey_loaded = true;
+                if self.perkey_edited {
+                    return;
+                }
                 let read: PerKeyMap = decode_perkey(&page)
                     .into_iter()
                     .enumerate()
@@ -189,6 +265,8 @@ impl LightingTab {
                     .collect();
                 if !read.is_empty() {
                     self.perkey = read;
+                    self.undo.clear();
+                    self.redo.clear();
                 }
             }
             Err(e) => self.status = Some(Err(format!("Couldn't read the key colours: {e}"))),
@@ -210,6 +288,7 @@ impl LightingTab {
                 v
             }).collect::<Vec<_>>(),
             "recent": self.recent,
+            "last_effect": self.last_effect,
             "groups": self.groups.iter()
                 .map(|(n, s)| serde_json::json!({"name": n, "slots": s}))
                 .collect::<Vec<_>>(),
@@ -225,7 +304,7 @@ impl LightingTab {
         let before = self.state;
         self.ui_inner(ui, layout, legends, send);
         if self.state != before {
-            self.touched = true;
+            self.mark_dirty();
         }
     }
 
@@ -236,10 +315,20 @@ impl LightingTab {
         legends: LegendSet,
         send: &dyn Fn(Cmd),
     ) {
+        if matches!(self.status, Some(Ok(()))) {
+            self.dirty = false;
+        }
+        let valid = lighting_tools::all_keys(layout);
+        self.selection.retain(|s| valid.contains(s));
+
         let mut go = false;
+        let unsaved = self.dirty && !self.sending;
         theme::page_header(ui, "Lighting", "", |ui| {
             if theme::primary(ui, "Write to keyboard", !self.sending).clicked() {
                 go = true;
+            }
+            if unsaved {
+                ui.label(RichText::new("Not written yet").color(MUTED).size(13.5));
             }
         });
         let mut per_key = self.state.mode == MODE_PER_KEY;
@@ -254,14 +343,20 @@ impl LightingTab {
             if mode_tab {
                 self.last_effect = self.state.mode;
                 self.state.mode = MODE_PER_KEY;
-                self.need_read = true;
+                if !self.perkey_loaded {
+                    self.need_read = true;
+                }
+                self.picker.set(self.brush);
             } else {
                 self.state.mode = self.last_effect;
+                let c = self.state.color;
+                self.picker.set([c.r, c.g, c.b]);
             }
-            self.touched = true;
+            self.picking = false;
             per_key = mode_tab;
         }
         if go {
+            self.end_edit();
             self.sending = true;
             self.status = None;
             if per_key {
@@ -292,16 +387,23 @@ impl LightingTab {
         let t = ui.input(|i| i.time) as f32;
         let a = 60.0 + 195.0 * (s.brightness as f32 / 5.0);
         let colors: Option<HashMap<usize, Color32>> = if per_key {
-            Some(
-                layout
-                    .keys
-                    .iter()
-                    .filter_map(|k| {
-                        let [r, g, b] = *self.perkey.get(&led_slot(k.slot)?)?;
-                        Some((k.slot, Color32::from_rgba_unmultiplied(r, g, b, a as u8)))
-                    })
-                    .collect(),
-            )
+            let paint = |led: usize| {
+                let [r, g, b] = *self.perkey.get(&led)?;
+                Some(Color32::from_rgba_unmultiplied(r, g, b, a as u8))
+            };
+            let mut m: HashMap<usize, Color32> = layout
+                .keys
+                .iter()
+                .filter_map(|k| Some((k.slot, paint(led_slot(k.slot)?)?)))
+                .collect();
+            for f in &layout.fixed_keys {
+                if let Some(led) = f.led {
+                    if let Some(c) = paint(led) {
+                        m.insert(led, c);
+                    }
+                }
+            }
+            Some(m)
         } else {
             (!off).then(|| {
                 light_preview::positions(layout)
@@ -342,8 +444,27 @@ impl LightingTab {
                 click_lit: true,
                 enabled: |slot| led_slot(slot).is_some(),
                 brush: per_key,
+                lighting: per_key,
             },
         );
+        if per_key {
+            self.board_input(ui, layout, clicked);
+            self.per_key_ui(ui, layout);
+        } else {
+            self.effects_ui(ui);
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            self.end_edit();
+            if let Some(c) = self.pending_recent.take() {
+                self.remember(c);
+            }
+        }
+        ui.add_space(12.0);
+        self.favourites_ui(ui);
+    }
+
+    /// Clicks, strokes and shortcuts on the board.
+    fn board_input(&mut self, ui: &mut Ui, layout: &LayoutDef, clicked: Option<usize>) {
         let m = ui.input(|i| i.modifiers);
         let (hits, began) = crate::keyboard::take_brush(ui.ctx());
         if m.shift || m.command || m.ctrl {
@@ -352,39 +473,43 @@ impl LightingTab {
                     self.selection.insert(slot);
                 }
             }
-        } else if !hits.is_empty() {
-            // Pressing and dragging paints the keys passed over.
-            if began {
-                self.selection.clear();
-                self.snapshot();
-            }
-            let c = [self.state.color.r, self.state.color.g, self.state.color.b];
-            self.pending_recent = Some(c);
-            for slot in hits {
-                self.selection.insert(slot);
-                if let Some(led) = led_slot(slot) {
-                    self.perkey.insert(led, c);
+        } else {
+            match self.tool {
+                Tool::Paint => {
+                    if !hits.is_empty() {
+                        let c = self.brush;
+                        self.begin_edit();
+                        for slot in hits {
+                            if let Some(led) = led_slot(slot) {
+                                self.put(led, c);
+                            }
+                        }
+                        self.remember_later(c);
+                    }
+                }
+                Tool::Select => {
+                    if began {
+                        self.selection.clear();
+                    }
+                    self.selection.extend(hits);
                 }
             }
-            self.touched = true;
         }
-        if per_key {
-            if let Some(slot) = crate::keyboard::take_secondary(ui.ctx()) {
-                if let Some(c) = led_slot(slot).and_then(|l| self.perkey.get(&l)).copied() {
-                    self.state.color = Color {
-                        r: c[0],
-                        g: c[1],
-                        b: c[2],
-                    };
-                    self.picker.set(c);
-                }
+        if let Some(slot) = crate::keyboard::take_secondary(ui.ctx()) {
+            if let Some(c) = led_slot(slot).and_then(|l| self.perkey.get(&l)).copied() {
+                self.set_brush(c);
             }
-            let (undo_key, redo_key) = ui.input(|i| {
+        }
+        if !ui.ctx().wants_keyboard_input() {
+            let (undo_key, redo_key, all, none, del) = ui.input(|i| {
                 let cmd = i.modifiers.command;
                 (
                     cmd && !i.modifiers.shift && i.key_pressed(egui::Key::Z),
                     cmd && (i.key_pressed(egui::Key::Y)
                         || (i.modifiers.shift && i.key_pressed(egui::Key::Z))),
+                    cmd && i.key_pressed(egui::Key::A),
+                    i.key_pressed(egui::Key::Escape),
+                    i.key_pressed(egui::Key::Delete),
                 )
             });
             if undo_key {
@@ -393,138 +518,88 @@ impl LightingTab {
             if redo_key {
                 self.redo_step();
             }
-            self.selection_row(ui, layout);
+            if all {
+                self.selection = lighting_tools::all_keys(layout);
+            }
+            if none {
+                self.selection.clear();
+            }
+            if del {
+                self.clear_selected();
+            }
         }
-        ui.add_space(16.0);
+    }
 
-        if !per_key {
-            theme::panel(ui, |ui| {
-                theme::heading(ui, "Effect");
-                ui.add_space(8.0);
-                let cols = 7usize;
-                let gap = 8.0;
-                let w = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-                egui::Grid::new("effects")
-                    .spacing([gap, gap])
-                    .show(ui, |ui| {
-                        for (i, name) in LIGHTING_MODE_NAMES.iter().enumerate() {
-                            if theme::tile(ui, name, self.state.mode == i as u8, w).clicked() {
-                                if i as u8 == MODE_PER_KEY && self.state.mode != MODE_PER_KEY {
-                                    self.need_read = true;
-                                }
-                                self.state.mode = i as u8;
-                                let dirs = mode_directions(i as u8);
-                                if !dirs.is_empty()
-                                    && !dirs.iter().any(|(d, _)| *d == self.state.direction)
-                                {
-                                    // The official tool's defaults: Down for
-                                    // Scrolling, Left for the others.
-                                    self.state.direction = if i == 9 { 3 } else { 0 };
-                                }
-                            }
-                            if (i + 1) % cols == 0 {
-                                ui.end_row();
+    fn clear_selected(&mut self) {
+        self.begin_edit();
+        for led in self.selection.clone().iter().filter_map(|s| led_slot(*s)) {
+            self.perkey.remove(&led);
+        }
+    }
+
+    fn effects_ui(&mut self, ui: &mut Ui) {
+        ui.add_space(16.0);
+        theme::panel(ui, |ui| {
+            theme::heading(ui, "Effect");
+            ui.add_space(8.0);
+            let cols = 7usize;
+            let gap = 8.0;
+            let w = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+            egui::Grid::new("effects")
+                .spacing([gap, gap])
+                .show(ui, |ui| {
+                    for (i, name) in LIGHTING_MODE_NAMES.iter().enumerate() {
+                        if theme::tile(ui, name, self.state.mode == i as u8, w).clicked() {
+                            self.state.mode = i as u8;
+                            let dirs = mode_directions(i as u8);
+                            if !dirs.is_empty()
+                                && !dirs.iter().any(|(d, _)| *d == self.state.direction)
+                            {
+                                // The official tool's defaults: Down for
+                                // Scrolling, Left for the others.
+                                self.state.direction = if i == 9 { 3 } else { 0 };
                             }
                         }
-                    });
-            });
-        }
+                        if (i + 1) % cols == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+        });
         ui.add_space(12.0);
-
         ui.columns(2, |cols| {
             let [c0, c1] = cols else { return };
             theme::panel(c0, |ui| {
                 theme::heading(ui, "Colour");
                 ui.add_space(4.0);
                 let uses_color = mode_uses_color(self.state.mode);
-                if !per_key {
-                    ui.add_enabled_ui(uses_color && !per_key, |ui| {
-                        theme::segmented(
-                            ui,
-                            "",
-                            &mut self.state.rainbow,
-                            &[(false, "Single colour"), (true, "Rainbow")],
-                        );
-                        ui.add_space(10.0);
-                    });
-                }
-                let rainbow = (self.state.rainbow && !per_key) || !uses_color;
+                ui.add_enabled_ui(uses_color, |ui| {
+                    theme::segmented(
+                        ui,
+                        "",
+                        &mut self.state.rainbow,
+                        &[(false, "Single colour"), (true, "Rainbow")],
+                    );
+                    ui.add_space(10.0);
+                });
+                let rainbow = self.state.rainbow || !uses_color;
                 ui.add_enabled_ui(!rainbow, |ui| {
+                    let cur = [self.state.color.r, self.state.color.g, self.state.color.b];
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                        for (r, g, b) in [
-                            (255, 255, 255),
-                            (255, 0, 0),
-                            (255, 96, 0),
-                            (255, 200, 0),
-                            (0, 200, 60),
-                            (0, 180, 255),
-                            (40, 60, 255),
-                            (170, 0, 255),
-                            (255, 0, 140),
-                        ] {
-                            let (rect, resp) = ui
-                                .allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
-                            let chosen = self.state.color == Color { r, g, b };
-                            let p = ui.painter();
-                            if chosen {
-                                p.rect_stroke(
-                                    rect.expand(1.0),
-                                    5.0,
-                                    egui::Stroke::new(2.0_f32, theme::TEXT),
-                                    egui::StrokeKind::Outside,
-                                );
-                            }
-                            p.rect(
-                                rect,
-                                4.0,
-                                Color32::from_rgb(r, g, b),
-                                egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
-                                egui::StrokeKind::Inside,
-                            );
-                            if resp
-                                .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                self.state.color = Color { r, g, b };
-                                self.picker.set([r, g, b]);
-                                self.paint = true;
+                        for c in PRESETS {
+                            if swatch(ui, c, 30.0, cur == c, None).clicked() {
+                                self.state.color = Color {
+                                    r: c[0],
+                                    g: c[1],
+                                    b: c[2],
+                                };
+                                self.picker.set(c);
                             }
                         }
                     });
-                    if per_key && !self.recent.is_empty() {
-                        ui.add_space(8.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(RichText::new("Recent").color(MUTED).size(13.5));
-                            for c in self.recent.clone() {
-                                let (rect, resp) = ui.allocate_exact_size(
-                                    egui::vec2(24.0, 24.0),
-                                    egui::Sense::click(),
-                                );
-                                ui.painter().rect(
-                                    rect,
-                                    4.0,
-                                    Color32::from_rgb(c[0], c[1], c[2]),
-                                    egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
-                                    egui::StrokeKind::Inside,
-                                );
-                                if resp
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    self.state.color = Color {
-                                        r: c[0],
-                                        g: c[1],
-                                        b: c[2],
-                                    };
-                                    self.picker.set(c);
-                                    self.paint = true;
-                                }
-                            }
-                        });
-                    }
                     ui.add_space(10.0);
-                    let mut rgb = [self.state.color.r, self.state.color.g, self.state.color.b];
+                    let mut rgb = cur;
                     if colour_button(ui, "Custom", rgb, self.picking).clicked() {
                         self.picking = !self.picking;
                         self.picker.set(rgb);
@@ -538,7 +613,6 @@ impl LightingTab {
                                 g: rgb[1],
                                 b: rgb[2],
                             };
-                            self.paint = true;
                         }
                         if done {
                             self.picking = false;
@@ -555,7 +629,7 @@ impl LightingTab {
                 } else if rainbow {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Rainbow ignores the colour above.")
+                        RichText::new("Rainbow ignores the colour.")
                             .color(MUTED)
                             .size(13.5),
                     );
@@ -570,115 +644,195 @@ impl LightingTab {
                     if steps(ui, "brightness", &mut b) {
                         self.state.brightness = b;
                     }
-                    if !per_key {
-                        ui.add_space(10.0);
-                        theme::heading(ui, "Speed");
-                        let mut sp = self.state.speed;
-                        ui.add_enabled_ui(!per_key, |ui| {
-                            if steps(ui, "speed", &mut sp) {
-                                self.state.speed = sp;
-                            }
-                        });
-                        ui.add_space(10.0);
-                        theme::heading(ui, "Direction");
-                        let dirs = mode_directions(self.state.mode);
-                        if dirs.is_empty() {
-                            ui.label(
-                                RichText::new("This effect has no direction.")
-                                    .color(MUTED)
-                                    .size(13.5),
-                            );
-                        } else {
-                            theme::segmented(ui, "", &mut self.state.direction, dirs);
-                        }
+                    ui.add_space(10.0);
+                    theme::heading(ui, "Speed");
+                    let mut sp = self.state.speed;
+                    if steps(ui, "speed", &mut sp) {
+                        self.state.speed = sp;
+                    }
+                    ui.add_space(10.0);
+                    theme::heading(ui, "Direction");
+                    let dirs = mode_directions(self.state.mode);
+                    if dirs.is_empty() {
+                        ui.label(
+                            RichText::new("This effect has no direction.")
+                                .color(MUTED)
+                                .size(13.5),
+                        );
+                    } else {
+                        theme::segmented(ui, "", &mut self.state.direction, dirs);
                     }
                 });
             });
         });
-        if std::mem::take(&mut self.paint) && per_key {
-            let c = [self.state.color.r, self.state.color.g, self.state.color.b];
-            if !self.paint_open {
-                self.snapshot();
-                self.paint_open = true;
-            }
-            for led in self.selection.iter().filter_map(|s| led_slot(*s)) {
-                self.perkey.insert(led, c);
-            }
-            self.pending_recent = Some(c);
-        }
-        if !ui.input(|i| i.pointer.primary_down()) {
-            self.paint_open = false;
-            if let Some(c) = self.pending_recent.take() {
-                self.remember(c);
-            }
-        }
-        if per_key {
-            self.group_and_gradient_ui(ui, layout);
-        }
-        ui.add_space(12.0);
-        self.favourites_ui(ui);
     }
 
-    /// Select, undo and clear controls under the board.
-    fn selection_row(&mut self, ui: &mut Ui, layout: &LayoutDef) {
-        ui.add_space(6.0);
+    /// Everything under the board in Per key: selecting, colour, editing.
+    fn per_key_ui(&mut self, ui: &mut Ui, layout: &LayoutDef) {
+        ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
-            if theme::secondary(ui, "Select all", true).clicked() {
+            theme::segmented(
+                ui,
+                "",
+                &mut self.tool,
+                &[(Tool::Paint, "Paint"), (Tool::Select, "Select")],
+            );
+            ui.add_space(8.0);
+            if theme::secondary(ui, "All", true).clicked() {
                 self.selection = lighting_tools::all_keys(layout);
             }
-            if theme::secondary(ui, "Select none", !self.selection.is_empty()).clicked() {
+            if theme::secondary(ui, "None", !self.selection.is_empty()).clicked() {
                 self.selection.clear();
             }
             if theme::secondary(ui, "Invert", true).clicked() {
                 self.selection = lighting_tools::invert(layout, &self.selection);
             }
+            ui.add_space(8.0);
             for q in Quick::ALL {
                 if theme::secondary(ui, q.name(), true).clicked() {
-                    self.selection = lighting_tools::quick_select(layout, q);
+                    let group = lighting_tools::quick_select(layout, q);
+                    if group.is_subset(&self.selection) {
+                        self.selection.retain(|s| !group.contains(s));
+                    } else {
+                        self.selection.extend(group);
+                    }
                 }
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            if theme::secondary(ui, "Undo", !self.undo.is_empty()).clicked() {
-                self.undo_step();
+        let n = self.selection.len();
+        let mut hint = match self.tool {
+            Tool::Paint => {
+                "Drag to paint. Right-click picks a colour. Shift-click selects.".to_owned()
             }
-            if theme::secondary(ui, "Redo", !self.redo.is_empty()).clicked() {
-                self.redo_step();
-            }
-            if theme::secondary(ui, "Clear colour", !self.selection.is_empty()).clicked() {
-                self.snapshot();
-                for led in self.selection.iter().filter_map(|s| led_slot(*s)) {
-                    self.perkey.remove(&led);
-                }
-            }
-            if theme::secondary(ui, "Clear all", !self.perkey.is_empty()).clicked() {
-                self.snapshot();
-                self.perkey.clear();
-            }
-            let n = self.selection.len();
-            let text = match n {
-                0 => "Click or drag over keys to paint. Right-click copies a key's colour."
-                    .to_owned(),
-                n => format!("{n} selected"),
-            };
-            ui.label(RichText::new(text).color(MUTED).size(13.5));
-        });
-    }
+            Tool::Select => "Drag to select. Shift-click adds or removes a key.".to_owned(),
+        };
+        if n > 0 {
+            hint.push_str(&format!("  {n} selected"));
+        }
+        ui.label(RichText::new(hint).color(MUTED).size(13.5));
+        ui.add_space(10.0);
 
-    /// Recent colours, named groups and gradients.
-    fn group_and_gradient_ui(&mut self, ui: &mut Ui, layout: &LayoutDef) {
-        ui.add_space(12.0);
         theme::panel(ui, |ui| {
-            theme::heading(ui, "Groups");
-            ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                for c in PRESETS {
+                    if swatch(ui, c, 30.0, self.brush == c, None).clicked() {
+                        self.set_brush(c);
+                    }
+                }
+                if swatch(ui, [0, 0, 0], 30.0, self.brush == [0, 0, 0], Some("Off")).clicked() {
+                    self.set_brush([0, 0, 0]);
+                }
+            });
+            if !self.recent.is_empty() {
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                    ui.label(RichText::new("Recent").color(MUTED).size(13.5));
+                    for c in self.recent.clone() {
+                        if swatch(ui, c, 30.0, self.brush == c, None).clicked() {
+                            self.set_brush(c);
+                        }
+                    }
+                });
+            }
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                let rgb = self.brush;
+                if colour_button(ui, "Custom", rgb, self.picking).clicked() {
+                    self.picking = !self.picking;
+                    self.picker.set(rgb);
+                }
+                ui.add_space(16.0);
+                ui.label(RichText::new("Brightness").color(MUTED).size(13.5));
+                let mut b = self.state.brightness;
+                if steps(ui, "brightness", &mut b) {
+                    self.state.brightness = b;
+                }
+            });
+            if self.picking {
+                ui.add_space(8.0);
+                let mut rgb = self.brush;
+                let (changed, done) = colour_picker::picker(ui, &mut self.picker, &mut rgb);
+                if changed {
+                    self.brush = rgb;
+                }
+                if done {
+                    self.picking = false;
+                }
+            }
+        });
+        ui.add_space(10.0);
+
+        theme::panel(ui, |ui| {
+            let some = !self.selection.is_empty();
+            ui.horizontal_wrapped(|ui| {
+                if theme::secondary(ui, "Fill", some).clicked() {
+                    self.paint_selection(self.brush);
+                }
+                if theme::secondary(ui, "Clear selected", some).clicked() {
+                    self.clear_selected();
+                }
+                if theme::secondary(ui, "Clear all", !self.perkey.is_empty()).clicked() {
+                    self.begin_edit();
+                    self.perkey.clear();
+                }
+                ui.add_space(8.0);
+                if theme::secondary(ui, "Undo", !self.undo.is_empty()).clicked() {
+                    self.undo_step();
+                }
+                if theme::secondary(ui, "Redo", !self.redo.is_empty()).clicked() {
+                    self.redo_step();
+                }
+            });
+            ui.add_space(12.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                ui.label(RichText::new("Gradient to").color(MUTED).size(13.5));
+                let mut ends: Vec<[u8; 3]> = PRESETS.to_vec();
+                for c in &self.recent {
+                    if !ends.contains(c) {
+                        ends.push(*c);
+                    }
+                }
+                for c in ends {
+                    if swatch(ui, c, 24.0, self.grad_end == c, None).clicked() {
+                        self.grad_end = c;
+                    }
+                }
+            });
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                for (text, dir) in [
+                    ("Left to right", Direction::Horizontal),
+                    ("Top to bottom", Direction::Vertical),
+                    ("Diagonal", Direction::Diagonal),
+                ] {
+                    if theme::secondary(ui, text, some).clicked() {
+                        self.begin_edit();
+                        let (from, to) = (self.brush, self.grad_end);
+                        for (slot, c) in
+                            lighting_tools::gradient(layout, &self.selection, from, to, dir)
+                        {
+                            if let Some(led) = led_slot(slot) {
+                                self.put(led, c);
+                            }
+                        }
+                        self.remember_later(from);
+                    }
+                }
+            });
+            ui.add_space(12.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Groups").color(MUTED).size(13.5));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.group_name)
                         .hint_text("Name")
-                        .char_limit(24),
+                        .char_limit(24)
+                        .desired_width(140.0),
                 );
-                let ok = !self.group_name.trim().is_empty() && !self.selection.is_empty();
-                if theme::secondary(ui, "Save selection", ok).clicked() {
+                let ok = !self.group_name.trim().is_empty() && some;
+                if theme::secondary(ui, "Save", ok).clicked() {
                     let name = self.group_name.trim().to_owned();
                     let mut slots: Vec<usize> = self.selection.iter().copied().collect();
                     slots.sort_unstable();
@@ -686,10 +840,15 @@ impl LightingTab {
                     self.groups.push((name, slots));
                     self.group_name.clear();
                 }
+                let valid = lighting_tools::all_keys(layout);
                 let mut remove = None;
                 for (i, (name, slots)) in self.groups.iter().enumerate() {
                     if theme::secondary(ui, name, true).clicked() {
-                        self.selection = slots.iter().copied().collect();
+                        self.selection = slots
+                            .iter()
+                            .copied()
+                            .filter(|s| valid.contains(s))
+                            .collect();
                     }
                     if theme::link(ui, "\u{d7}").clicked() {
                         remove = Some(i);
@@ -697,60 +856,6 @@ impl LightingTab {
                 }
                 if let Some(i) = remove {
                     self.groups.remove(i);
-                }
-            });
-        });
-        ui.add_space(12.0);
-        theme::panel(ui, |ui| {
-            theme::heading(ui, "Gradient");
-            ui.add_space(6.0);
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new("From the colour above to").color(MUTED));
-                for rgb in PRESETS {
-                    let (rect, resp) =
-                        ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
-                    let chosen = self.grad_end == rgb;
-                    if chosen {
-                        ui.painter().rect_stroke(
-                            rect.expand(1.0),
-                            5.0,
-                            egui::Stroke::new(2.0_f32, theme::TEXT),
-                            egui::StrokeKind::Outside,
-                        );
-                    }
-                    ui.painter().rect(
-                        rect,
-                        4.0,
-                        Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
-                        egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
-                        egui::StrokeKind::Inside,
-                    );
-                    if resp
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        self.grad_end = rgb;
-                    }
-                }
-            });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                let from = [self.state.color.r, self.state.color.g, self.state.color.b];
-                for (text, horizontal) in [("Left to right", true), ("Top to bottom", false)] {
-                    if theme::secondary(ui, text, !self.selection.is_empty()).clicked() {
-                        self.snapshot();
-                        for (slot, c) in lighting_tools::gradient(
-                            layout,
-                            &self.selection,
-                            from,
-                            self.grad_end,
-                            horizontal,
-                        ) {
-                            if let Some(led) = led_slot(slot) {
-                                self.perkey.insert(led, c);
-                            }
-                        }
-                    }
                 }
             });
         });
@@ -779,12 +884,31 @@ impl LightingTab {
             for (i, f) in self.favourites.iter().enumerate() {
                 ui.horizontal(|ui| {
                     let c = f.state.color;
+                    let mut cols: Vec<[u8; 3]> = Vec::new();
+                    if let Some(p) = &f.perkey {
+                        for c in p.values() {
+                            if !cols.contains(c) && cols.len() < 6 {
+                                cols.push(*c);
+                            }
+                        }
+                    }
+                    if cols.is_empty() {
+                        cols.push([c.r, c.g, c.b]);
+                    }
+                    let seg = 36.0 / cols.len() as f32;
                     let (rect, _) =
-                        ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-                    ui.painter().rect(
+                        ui.allocate_exact_size(egui::vec2(36.0, 18.0), egui::Sense::hover());
+                    for (n, c) in cols.iter().enumerate() {
+                        let r = egui::Rect::from_min_size(
+                            rect.min + egui::vec2(seg * n as f32, 0.0),
+                            egui::vec2(seg, 18.0),
+                        );
+                        ui.painter()
+                            .rect_filled(r, 0.0, Color32::from_rgb(c[0], c[1], c[2]));
+                    }
+                    ui.painter().rect_stroke(
                         rect,
                         3.0,
-                        Color32::from_rgb(c.r, c.g, c.b),
                         egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
                         egui::StrokeKind::Inside,
                     );
@@ -800,17 +924,55 @@ impl LightingTab {
             }
             if let Some(i) = apply {
                 self.state = self.favourites[i].state;
-                if let Some(p) = &self.favourites[i].perkey {
-                    self.perkey = p.clone();
+                if let Some(p) = self.favourites[i].perkey.clone() {
+                    self.begin_edit();
+                    self.perkey = p;
+                    self.perkey_loaded = true;
+                    self.perkey_edited = true;
                 }
                 let c = self.state.color;
-                self.picker.set([c.r, c.g, c.b]);
+                if self.state.mode == MODE_PER_KEY {
+                    self.picker.set(self.brush);
+                } else {
+                    self.picker.set([c.r, c.g, c.b]);
+                }
             }
             if let Some(i) = delete {
                 self.favourites.remove(i);
             }
         });
     }
+}
+
+/// A colour square; `label` is drawn on it (for the Off swatch).
+fn swatch(ui: &mut Ui, c: [u8; 3], size: f32, chosen: bool, label: Option<&str>) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::click());
+    let p = ui.painter();
+    if chosen {
+        p.rect_stroke(
+            rect.expand(1.0),
+            5.0,
+            egui::Stroke::new(2.0_f32, theme::TEXT),
+            egui::StrokeKind::Outside,
+        );
+    }
+    p.rect(
+        rect,
+        4.0,
+        Color32::from_rgb(c[0], c[1], c[2]),
+        egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
+        egui::StrokeKind::Inside,
+    );
+    if let Some(t) = label {
+        p.text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            t,
+            theme::medium(11.0),
+            Color32::from_gray(190),
+        );
+    }
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
 fn save_favourite(
@@ -913,11 +1075,16 @@ fn parse_stored(s: &str) -> Option<(RgbState, Vec<Favourite>)> {
     Some((state, favs))
 }
 
-type Groups = Vec<(String, Vec<usize>)>;
+#[derive(Default)]
+struct Extras {
+    recent: Vec<[u8; 3]>,
+    groups: Vec<(String, Vec<usize>)>,
+    last_effect: u8,
+}
 
-fn parse_extras(s: &str) -> (Vec<[u8; 3]>, Groups) {
+fn parse_extras(s: &str) -> Extras {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
-        return Default::default();
+        return Extras::default();
     };
     let recent = v
         .get("recent")
@@ -936,7 +1103,16 @@ fn parse_extras(s: &str) -> (Vec<[u8; 3]>, Groups) {
                 .collect()
         })
         .unwrap_or_default();
-    (recent, groups)
+    let last_effect = v
+        .get("last_effect")
+        .and_then(|x| x.as_u64())
+        .filter(|m| *m < MODE_PER_KEY as u64)
+        .unwrap_or(0) as u8;
+    Extras {
+        recent,
+        groups,
+        last_effect,
+    }
 }
 
 /// Levels 1 to 5 as joined boxes, like the keyboard's own five steps.
@@ -1065,18 +1241,60 @@ mod tests {
     #[test]
     fn undo_and_redo_restore_per_key_colours() {
         let mut t = LightingTab::new(None, None);
-        t.snapshot();
+        t.begin_edit();
         t.perkey.insert(1, [1, 2, 3]);
-        t.snapshot();
+        t.end_edit();
+        t.begin_edit();
         t.perkey.insert(2, [4, 5, 6]);
+        t.end_edit();
         t.undo_step();
         assert_eq!(t.perkey.len(), 1);
         t.undo_step();
         assert!(t.perkey.is_empty());
         t.redo_step();
         assert_eq!(t.perkey.get(&1), Some(&[1, 2, 3]));
-        t.snapshot();
+        t.begin_edit();
+        t.perkey.insert(3, [7, 7, 7]);
+        t.end_edit();
         assert!(t.redo.is_empty());
+    }
+
+    #[test]
+    fn an_edit_that_changes_nothing_leaves_no_undo_step() {
+        let mut t = LightingTab::new(None, None);
+        t.begin_edit();
+        t.end_edit();
+        assert!(t.undo.is_empty() && !t.dirty);
+        t.begin_edit();
+        t.put(1, [0, 0, 0]);
+        t.end_edit();
+        assert!(t.undo.is_empty());
+        t.begin_edit();
+        t.put(1, [9, 0, 0]);
+        t.put(1, [0, 0, 0]);
+        t.end_edit();
+        assert!(t.undo.is_empty());
+    }
+
+    #[test]
+    fn painting_black_removes_the_colour() {
+        let mut t = LightingTab::new(None, None);
+        t.put(4, [1, 2, 3]);
+        t.put(4, [0, 0, 0]);
+        assert!(t.perkey.is_empty());
+    }
+
+    #[test]
+    fn a_late_read_does_not_replace_unsaved_edits() {
+        use nd75_protocol::perkey::{blank_perkey, patch_perkey};
+        let mut t = LightingTab::new(None, None);
+        t.begin_edit();
+        t.put(2, [9, 9, 9]);
+        t.end_edit();
+        let page = patch_perkey(&blank_perkey(), &[(3, Some([1, 2, 3]))]);
+        t.on_perkey(Ok(Box::new(page)));
+        assert_eq!(t.perkey.get(&2), Some(&[9, 9, 9]));
+        assert!(t.perkey_loaded && t.dirty);
     }
 
     #[test]
@@ -1089,8 +1307,10 @@ mod tests {
         assert_eq!(t.recent.len(), 8);
         assert_eq!(t.recent[0], [5, 0, 0]);
         t.groups.push(("WASD".into(), vec![1, 2, 3]));
+        t.last_effect = 6;
         let back = LightingTab::new(Some(t.to_json()), None);
         assert_eq!(back.recent, t.recent);
         assert_eq!(back.groups, t.groups);
+        assert_eq!(back.last_effect, 6);
     }
 }

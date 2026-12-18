@@ -88,6 +88,7 @@ pub fn install(ctx: &egui::Context) {
             (TextStyle::Monospace, FontId::monospace(13.5)),
         ]
         .into();
+        s.spacing.scroll.floating = false;
         s.spacing.item_spacing = Vec2::new(10.0, 8.0);
         s.spacing.button_padding = Vec2::new(14.0, 7.0);
         s.spacing.interact_size.y = 32.0;

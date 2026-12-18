@@ -195,6 +195,9 @@ pub struct ShowOpts<'a> {
     /// Press and drag across keys; the keys passed over are reported through
     /// [`take_brush`].
     pub brush: bool,
+    /// Lighting board: unlit keys are dark, the selection ring is neutral and
+    /// keys without a keymap slot but with an LED can be coloured.
+    pub lighting: bool,
 }
 
 /// The key right-clicked since the last call.
@@ -216,6 +219,7 @@ impl Default for ShowOpts<'_> {
             click_lit: false,
             enabled: |_| true,
             brush: false,
+            lighting: false,
         }
     }
 }
@@ -292,6 +296,7 @@ impl Keyboard<'_> {
         let mut drag_stopped = false;
         let mut brush_hits: Vec<usize> = Vec::new();
         let mut brush_began = false;
+        let mut brush_rects: Vec<(usize, Rect)> = Vec::new();
         let brush_id = egui::Id::new("nd75-brush-active");
         let (ptr_down, ptr_pressed, ptr_pos) = ui.input(|i| {
             (
@@ -337,17 +342,8 @@ impl Keyboard<'_> {
             };
             let hovered = resp.as_ref().is_some_and(|r| r.hovered());
             rects.push((k.slot, geo.skirt_bounds()));
-            if opts.brush
-                && (opts.enabled)(k.slot)
-                && ptr_pos.is_some_and(|p| geo.skirt_bounds().contains(p))
-            {
-                if ptr_pressed {
-                    brush_active = true;
-                    brush_began = true;
-                }
-                if brush_active {
-                    brush_hits.push(k.slot);
-                }
+            if opts.brush && (opts.enabled)(k.slot) {
+                brush_rects.push((k.slot, geo.skirt_bounds()));
             }
             if let Some(r) = &resp {
                 if r.secondary_clicked() {
@@ -395,6 +391,9 @@ impl Keyboard<'_> {
                         || opts.selection.is_some_and(|s| s.contains(&k.slot)),
                     dashed: None,
                     text,
+                    dark: opts.lighting && color.is_none(),
+                    lit: opts.lighting && color.is_some(),
+                    neutral_ring: opts.lighting,
                 },
                 &shown,
             );
@@ -405,13 +404,6 @@ impl Keyboard<'_> {
                 }
             }
         }
-
-        ui.ctx().data_mut(|d| {
-            d.insert_temp(brush_id, brush_active);
-            if opts.brush {
-                d.insert_temp(egui::Id::new("nd75-brush-hits"), (brush_hits, brush_began));
-            }
-        });
 
         let mut swap = None;
         let dragged: Option<usize> = ui.ctx().data(|d| d.get_temp(drag_id));
@@ -467,27 +459,93 @@ impl Keyboard<'_> {
             let legend = printed_fixed_legend(f, self.legends);
             let origin = at(ox + f.col as f32 * SCALE, oy + row_y(f.row));
             let geo = Geo::new(origin, f.width as f32, false, s);
+            // On the Lighting board a key with an LED is a key like the rest.
+            let led = f
+                .led
+                .filter(|_| opts.lighting && (opts.enabled)(f.led.unwrap_or(0)));
+            let color = led.and_then(|n| self.colors.and_then(|c| c.get(&n)).copied());
             draw_cap(
                 &p,
                 &geo,
                 Kind::Alpha,
                 CapStyle {
                     fn_layer: false,
-                    color: None,
+                    color,
                     hovered: false,
-                    selected: false,
-                    dashed: Some(case_color.dash()),
+                    selected: led.is_some_and(|n| opts.selection.is_some_and(|s| s.contains(&n))),
+                    dashed: led.is_none().then(|| case_color.dash()),
                     text: palette(Kind::Alpha).text,
+                    dark: led.is_some() && color.is_none(),
+                    lit: color.is_some(),
+                    neutral_ring: opts.lighting,
                 },
                 &legend,
             );
-            ui.interact(
-                geo.skirt_bounds(),
-                ui.id().with(("fixed", f.row, f.col)),
-                Sense::hover(),
-            )
-            .on_hover_text(f.note);
+            match led {
+                Some(n) => {
+                    brush_rects.push((n, geo.skirt_bounds()));
+                    let r = ui.interact(
+                        geo.skirt_bounds(),
+                        ui.id().with(("fixed", f.row, f.col)),
+                        Sense::click(),
+                    );
+                    if r.secondary_clicked() {
+                        ui.ctx()
+                            .data_mut(|d| d.insert_temp(egui::Id::new("nd75-key-secondary"), n));
+                    }
+                    if r.clicked() {
+                        clicked = Some(n);
+                    }
+                }
+                None => {
+                    ui.interact(
+                        geo.skirt_bounds(),
+                        ui.id().with(("fixed", f.row, f.col)),
+                        Sense::hover(),
+                    )
+                    .on_hover_text(f.note);
+                }
+            }
         }
+
+        // Brush: a stroke may start anywhere on the board, and the keys
+        // between two frames' pointer positions count too.
+        if opts.brush {
+            let last_id = egui::Id::new("nd75-brush-last");
+            if ptr_pressed && ptr_pos.is_some_and(|q| rect.contains(q)) {
+                brush_active = true;
+                brush_began = true;
+            }
+            if brush_active {
+                let last: Option<Pos2> = if brush_began {
+                    None
+                } else {
+                    ui.ctx().data(|d| d.get_temp(last_id))
+                };
+                if let Some(cur) = ptr_pos {
+                    let from = last.unwrap_or(cur);
+                    let n = ((cur - from).length() / 6.0).ceil().max(1.0) as usize;
+                    for i in 1..=n {
+                        let q = from + (cur - from) * (i as f32 / n as f32);
+                        if let Some((slot, _)) = brush_rects.iter().find(|(_, r)| r.contains(q)) {
+                            if !brush_hits.contains(slot) {
+                                brush_hits.push(*slot);
+                            }
+                        }
+                    }
+                    ui.ctx().data_mut(|d| d.insert_temp(last_id, cur));
+                }
+            } else {
+                ui.ctx().data_mut(|d| d.remove::<Pos2>(last_id));
+            }
+        }
+
+        ui.ctx().data_mut(|d| {
+            d.insert_temp(brush_id, brush_active);
+            if opts.brush {
+                d.insert_temp(egui::Id::new("nd75-brush-hits"), (brush_hits, brush_began));
+            }
+        });
 
         // LCD with the computer's clock.
         let sc = l.screen;
@@ -604,6 +662,11 @@ struct CapStyle {
     /// Outline colour for a key without a slot.
     dashed: Option<Color32>,
     text: Color32,
+    /// Lighting board, no colour: a dark, unlit cap.
+    dark: bool,
+    /// Lighting board, painted: face and legend follow the colour.
+    lit: bool,
+    neutral_ring: bool,
 }
 
 fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Legend) {
@@ -621,11 +684,35 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
     let light = st
         .color
         .map(|c| (Color32::from_rgb(c.r(), c.g(), c.b()), c.a() as f32 / 255.0));
-    let mut top = if st.fn_layer { pal.fn_top } else { pal.top };
-    let mut skirt = pal.skirt;
+    let dark_cap = st.dark || st.lit;
+    let mut top = if dark_cap {
+        Color32::from_rgb(0x3b, 0x39, 0x36)
+    } else if st.fn_layer {
+        pal.fn_top
+    } else {
+        pal.top
+    };
+    let mut skirt = if dark_cap {
+        Color32::from_rgb(0x28, 0x27, 0x25)
+    } else {
+        pal.skirt
+    };
+    let mut text_c = if st.dark {
+        Color32::from_rgb(0xc9, 0xc5, 0xbc)
+    } else {
+        st.text
+    };
     if let Some((c, k)) = light {
-        top = lerp(top, c, 0.10 * k);
-        skirt = lerp(skirt, c, 0.65 * k);
+        top = lerp(top, c, if dark_cap { 0.85 } else { 0.35 } * k);
+        skirt = lerp(skirt, c, if dark_cap { 0.9 } else { 0.65 } * k);
+        if st.lit {
+            let lum = 0.299 * top.r() as f32 + 0.587 * top.g() as f32 + 0.114 * top.b() as f32;
+            text_c = if lum > 150.0 {
+                Color32::from_rgb(0x1c, 0x1b, 0x19)
+            } else {
+                Color32::from_rgb(0xf2, 0xef, 0xe8)
+            };
+        }
         for r in geo.parts(true) {
             let glow = Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (150.0 * k) as u8);
             p.rect_filled(
@@ -667,7 +754,7 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
                 sw: 0,
                 se: 0,
             },
-            Color32::from_white_alpha(40),
+            Color32::from_white_alpha(if dark_cap { 14 } else { 40 }),
         );
     }
     if let Some(c) = st.dashed {
@@ -689,12 +776,28 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
     if st.selected {
         let e = 1.5 * s;
         for r in geo.parts(true) {
-            p.rect_stroke(
-                r.expand(e),
-                CornerRadius::same(((R_SKIRT + 1.5) * s) as u8),
-                Stroke::new(2.5 * s, SELECTED),
-                StrokeKind::Middle,
-            );
+            let cr = CornerRadius::same(((R_SKIRT + 1.5) * s) as u8);
+            if st.neutral_ring {
+                p.rect_stroke(
+                    r.expand(e + 1.0 * s),
+                    cr,
+                    Stroke::new(2.5 * s, Color32::WHITE),
+                    StrokeKind::Middle,
+                );
+                p.rect_stroke(
+                    r.expand(e - 0.75 * s),
+                    cr,
+                    Stroke::new(1.5 * s, Color32::from_black_alpha(210)),
+                    StrokeKind::Middle,
+                );
+            } else {
+                p.rect_stroke(
+                    r.expand(e),
+                    cr,
+                    Stroke::new(2.5 * s, SELECTED),
+                    StrokeKind::Middle,
+                );
+            }
         }
     }
 
@@ -702,8 +805,12 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
     let face = geo.face_top;
     let lx = face.left() + 6.0 * s;
     let max_w = face.width() - 10.0 * s;
-    let text = fade(st.text);
-    let sub = fade(pal.sub);
+    let text = fade(text_c);
+    let sub = fade(if dark_cap {
+        Color32::from_rgb(0x9a, 0x96, 0x8c)
+    } else {
+        pal.sub
+    });
     match &legend.sublabel {
         Some(sl) => {
             p.text(

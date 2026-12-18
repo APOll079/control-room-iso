@@ -11,15 +11,17 @@ pub enum Quick {
     Numbers,
     Arrows,
     Modifiers,
+    Other,
 }
 
 impl Quick {
-    pub const ALL: [Quick; 5] = [
+    pub const ALL: [Quick; 6] = [
         Quick::Letters,
         Quick::FRow,
         Quick::Numbers,
         Quick::Arrows,
         Quick::Modifiers,
+        Quick::Other,
     ];
 
     pub fn name(self) -> &'static str {
@@ -29,11 +31,11 @@ impl Quick {
             Quick::Numbers => "Numbers",
             Quick::Arrows => "Arrows",
             Quick::Modifiers => "Modifiers",
+            Quick::Other => "Other",
         }
     }
 
-    fn matches(self, k: &PhysicalKey) -> bool {
-        let l = k.label;
+    fn matches_named(self, l: &str) -> bool {
         match self {
             Quick::Letters => {
                 let mut c = l.chars();
@@ -42,32 +44,76 @@ impl Quick {
             Quick::FRow => {
                 l.len() > 1 && l.starts_with('F') && l[1..].chars().all(|c| c.is_ascii_digit())
             }
-            Quick::Numbers => k.row == 1,
+            Quick::Numbers => l.len() == 1 && l.chars().all(|c| c.is_ascii_digit()),
             Quick::Arrows => matches!(l, "\u{2191}" | "\u{2193}" | "\u{2190}" | "\u{2192}"),
             Quick::Modifiers => {
                 matches!(l, "SHIFT" | "CTRL" | "ALT" | "WIN" | "FN" | "CAPS" | "TAB")
             }
+            Quick::Other => false,
+        }
+    }
+
+    fn matches(self, l: &str) -> bool {
+        match self {
+            Quick::Other => ![
+                Quick::Letters,
+                Quick::FRow,
+                Quick::Numbers,
+                Quick::Arrows,
+                Quick::Modifiers,
+            ]
+            .iter()
+            .any(|q| q.matches_named(l)),
+            q => q.matches_named(l),
         }
     }
 }
 
-/// The keys of a group that have an LED.
-pub fn quick_select(layout: &LayoutDef, q: Quick) -> HashSet<usize> {
-    layout
+/// A key with an LED: its selection id (keymap slot, or the LED slot for the
+/// ISO `<` key), label and place on the board.
+struct Item {
+    slot: usize,
+    label: &'static str,
+    row: u8,
+    col: u16,
+    width: u16,
+}
+
+fn items(layout: &LayoutDef) -> Vec<Item> {
+    let keys = layout
         .keys
         .iter()
-        .filter(|k| led_slot(k.slot).is_some() && q.matches(k))
+        .filter(|k: &&PhysicalKey| led_slot(k.slot).is_some())
+        .map(|k| Item {
+            slot: k.slot,
+            label: k.label,
+            row: k.row,
+            col: k.col,
+            width: k.width,
+        });
+    let fixed = layout.fixed_keys.iter().filter_map(|f| {
+        Some(Item {
+            slot: f.led?,
+            label: f.label,
+            row: f.row,
+            col: f.col,
+            width: f.width,
+        })
+    });
+    keys.chain(fixed).collect()
+}
+
+/// The keys of a group that have an LED.
+pub fn quick_select(layout: &LayoutDef, q: Quick) -> HashSet<usize> {
+    items(layout)
+        .into_iter()
+        .filter(|k| q.matches(k.label))
         .map(|k| k.slot)
         .collect()
 }
 
 pub fn all_keys(layout: &LayoutDef) -> HashSet<usize> {
-    layout
-        .keys
-        .iter()
-        .filter(|k| led_slot(k.slot).is_some())
-        .map(|k| k.slot)
-        .collect()
+    items(layout).into_iter().map(|k| k.slot).collect()
 }
 
 pub fn invert(layout: &LayoutDef, selection: &HashSet<usize>) -> HashSet<usize> {
@@ -77,29 +123,55 @@ pub fn invert(layout: &LayoutDef, selection: &HashSet<usize>) -> HashSet<usize> 
         .collect()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Direction {
+    Horizontal,
+    Vertical,
+    Diagonal,
+}
+
+fn to_linear(c: u8) -> f32 {
+    let c = c as f32 / 255.0;
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn to_srgb(l: f32) -> u8 {
+    let c = if l <= 0.003_130_8 {
+        l * 12.92
+    } else {
+        1.055 * l.powf(1.0 / 2.4) - 0.055
+    };
+    (c.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
 /// Colours for the selected keys, blending from `from` to `to` across the
-/// selection, left to right or top to bottom. Returns (keymap slot, colour).
+/// selection in linear light. Returns (selection id, colour).
 pub fn gradient(
     layout: &LayoutDef,
     selection: &HashSet<usize>,
     from: [u8; 3],
     to: [u8; 3],
-    horizontal: bool,
+    dir: Direction,
 ) -> Vec<(usize, [u8; 3])> {
-    let pos = |k: &PhysicalKey| {
-        if horizontal {
-            k.col as f32 + k.width as f32 / 2.0
-        } else {
-            k.row as f32
+    let pos = |k: &Item| {
+        let x = (k.col as f32 + k.width as f32 / 2.0) / 4.0;
+        let y = k.row as f32;
+        match dir {
+            Direction::Horizontal => x,
+            Direction::Vertical => y,
+            Direction::Diagonal => x + y,
         }
     };
-    let keys: Vec<&PhysicalKey> = layout
-        .keys
-        .iter()
+    let keys: Vec<Item> = items(layout)
+        .into_iter()
         .filter(|k| selection.contains(&k.slot))
         .collect();
-    let lo = keys.iter().map(|k| pos(k)).fold(f32::MAX, f32::min);
-    let hi = keys.iter().map(|k| pos(k)).fold(f32::MIN, f32::max);
+    let lo = keys.iter().map(&pos).fold(f32::MAX, f32::min);
+    let hi = keys.iter().map(&pos).fold(f32::MIN, f32::max);
     keys.iter()
         .map(|k| {
             let t = if hi > lo {
@@ -107,7 +179,10 @@ pub fn gradient(
             } else {
                 0.0
             };
-            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t).round() as u8;
+            let mix = |a: u8, b: u8| {
+                let (a, b) = (to_linear(a), to_linear(b));
+                to_srgb(a + (b - a) * t)
+            };
             (
                 k.slot,
                 [
@@ -133,7 +208,10 @@ mod tests {
         assert_eq!(n(Quick::FRow), 12);
         assert_eq!(n(Quick::Arrows), 4);
         assert!(n(Quick::Modifiers) >= 7);
-        assert!(n(Quick::Numbers) >= 12);
+        assert_eq!(n(Quick::Numbers), 10);
+        assert!(n(Quick::Other) >= 8);
+        let total: usize = Quick::ALL.iter().map(|q| n(*q)).sum();
+        assert_eq!(total, all_keys(&l).len());
     }
 
     #[test]
@@ -149,7 +227,7 @@ mod tests {
     fn gradient_goes_from_one_end_to_the_other() {
         let l = layout(Variant::Iso);
         let sel = all_keys(&l);
-        let g = gradient(&l, &sel, [255, 0, 0], [0, 0, 255], true);
+        let g = gradient(&l, &sel, [255, 0, 0], [0, 0, 255], Direction::Horizontal);
         let left = l.keys.iter().min_by_key(|k| k.col).unwrap().slot;
         let right = l.keys.iter().max_by_key(|k| k.col + k.width).unwrap().slot;
         let c = |s| g.iter().find(|(k, _)| *k == s).unwrap().1;
@@ -157,8 +235,23 @@ mod tests {
         assert!(c(right)[2] > 200);
         let one: HashSet<usize> = [left].into();
         assert_eq!(
-            gradient(&l, &one, [1, 2, 3], [9, 9, 9], false),
+            gradient(&l, &one, [1, 2, 3], [9, 9, 9], Direction::Vertical),
             vec![(left, [1, 2, 3])]
         );
+    }
+
+    #[test]
+    fn the_iso_less_key_is_selectable_and_gradients_use_linear_light() {
+        let l = layout(Variant::Iso);
+        assert!(all_keys(&l).contains(&111));
+        assert!(!all_keys(&layout(Variant::Ansi)).contains(&111));
+        let sel: HashSet<usize> = all_keys(&l);
+        let g = gradient(&l, &sel, [0, 0, 0], [255, 255, 255], Direction::Diagonal);
+        let mid = g
+            .iter()
+            .map(|(_, c)| c[0])
+            .filter(|v| (100..200).contains(v))
+            .count();
+        assert!(mid > 0);
     }
 }
