@@ -305,3 +305,33 @@ type 0 or a bad validity word keeps the ROM code.
 * Official tool opcodes: 0x02, 0x05 then 0xF0, 0x10-0x13, 0x15 (with 0x19), 0x18, 0x26/0x27, 0x28 (clock only), 0x72. The app uses all but 0xF0 and adds 0x14, 0x16/0x17, 0x22/0x23, 0xF6. No official feature is missing from the app. Catalog gaps: Eject, Fast Forward, Rewind (consumer 0xB8, 0xB3, 0xB4).
 * Radio UART: module to MCU `0x81` frames (34 bytes: 0x81, 32 payload, byte-sum) can read device info, write keymap words, RGB state, settings, macros, clock, zero both keymaps (0x1F), upload images; no authentication beyond the sum. BT name is the ROM constant "ND75". Whether config works while in BT/2.4G mode is unknown.
 * Inert opcodes (ACK only): 0xAB, 0xE0, 0xF1, 0xF2, 0xF3; 0xF4 and 0xF7 NACK; 0xF5 reads live LED state (RAM).
+
+## Hidden features and the full Fn chord table (round 6, subagent static RE; notes in its scratch file g_unknown.md)
+
+* **Fn+Esc held about 1.5 s is a full user-data factory reset** (M-H; tick length unproven): 5-blink animation, then restores page 0x8000 and 0x8400 from the ROM defaults, zeroes both keymap pages (0x9400, 0xAC00), resets the settings page 0x9000 (Fn latch and the Alt blocks too). Keeps connection mode and BT slot; leaves RGB state, per-key colours and macros alone. Boot runs the same routine when byte 0x8000 is not 0xA5. The radio module's frame commands 0x0F and 0x1F do the same reset / zero the keymaps (not on USB).
+* Fn+, / Fn+. / Fn+; step a "second light": a 10-LED WS2812-style chain on P0.2 (preset, colour, brightness 0-5; saved in page 0x8000 bytes 6-9). Nothing visible on this board; no code sends animated frames to the chain (M-H). Fn+X forces that chain black (RAM only). Both invisible.
+* Fn+Del toggles the TFT backlight (P0.16, ST77xx sleep in/out; RAM only). Visible.
+* The on-keyboard per-key editor (10 profile slots, 126-byte palettes at 0x8080-0x8500) cannot be entered on a stock board: its codes (D0, DC-DE) are produced by no key table. E8/E9 (keystroke record/play) likewise. D0, D8, E9, DC-DE, E8, F7, AE, EF are unreachable.
+* Fn long-press on matrix column 13 row 2 (usage 0x31, the ANSI `\` position) opens a colour test; probably no switch there on ISO.
+* No double-taps, no key-hold-at-power-on logic. Bootloader entry is host-driven only.
+* OS-mode menu: only modes 0 (Windows) and 1 (macOS) are selectable; modes 2 and 3 are unreachable (and belong to another board's layout).
+
+| Fn + key | Code | Action |
+|---|---|---|
+| Esc | D2 | hold ~1.5 s: factory reset |
+| LGui | D1 | Win-lock toggle (Windows mode only) |
+| F1 / F2 | C9 / C7 | media select / calculator (Mac mode: plain F1/F2; without Fn F1/F2 are brightness -/+) |
+| F3 / F4 | 94 / 93 | Win+Tab / Win+E (Mac mode: plain F3/F4; without Fn F3 = Ctrl+Up, F4 = Cmd+Space) |
+| F5 / F6 | D5 / D4 | backlight brightness - / + |
+| F7 / F8 / F9 | B1 / B3 / B0 | previous / play-pause / next |
+| F10 / F11 / F12 | B5 / BA / B9 | mute / volume down / volume up |
+| PgUp / PgDn | D3 / DA | next effect / next colour |
+| Up / Down | D4 / D5 | brightness + / - |
+| Right / Left | D6 / D7 | speed + / - |
+| Q / W / E | EA / EB / EC | BT slot 1 / 2 / 3 (hold ~1.5 s to pair) |
+| R | F6 | 2.4G (hold to pair) |
+| T | F5 | "USB cable" prompt only |
+| - / = / Enter | 02 / 01 / 03 | screen menu previous / next / select |
+| , / . / ; | F0 / F1 / F2 | second light (invisible) |
+| Del | DB | screen backlight on/off |
+| X | 9F | second-light kill switch (invisible) |
