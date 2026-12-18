@@ -143,7 +143,7 @@ impl SettingsTab {
                 },
             );
 
-            row(ui, "Sleep", "", |ui| {
+            row(ui, "Sleep", "Off, or 1 to 3. Higher waits longer.", |ui| {
                 theme::segmented(
                     ui,
                     "",

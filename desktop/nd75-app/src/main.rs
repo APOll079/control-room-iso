@@ -160,6 +160,13 @@ impl App {
                 Event::Flags { wrote, result } => self.settings.on_flags(wrote, result),
                 Event::PerKey(r) => self.lighting.on_perkey(r),
                 Event::Rgb(r) => self.lighting.on_rgb(r),
+                Event::Lost => {
+                    self.battery = None;
+                    self.conn = Conn::Failed(
+                        "Keyboard unplugged. It reconnects when you plug it back in.".into(),
+                    );
+                    self.screen.forget_kept();
+                }
                 Event::Disconnected => {
                     self.battery = None;
                     self.conn = Conn::Disconnected;

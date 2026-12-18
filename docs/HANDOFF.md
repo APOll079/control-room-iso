@@ -363,3 +363,11 @@ dark mode; packaging (AUR, Flatpak); diagnostics log; update checker; guided
 hardware test mode; support bundle (dump + logs); reset-to-factory button;
 several timestamped auto-backups; toast when background sends keep failing;
 `--self-check` flag; Windows/macOS release binaries.
+
+## Unplug handling
+
+The worker checks every 2 s that the ND75 is on the USB bus (`hid::is_present`).
+If it vanishes the app shows the connect screen ("Keyboard unplugged") and retries
+the connection by itself every 2 s. Never tried on a real unplug (the fake keyboard
+can't be unplugged). Fn-layer slots 2.10 and 2.9 are labelled USB and 2.4G (the
+manual and the firmware agree: Fn+Q/W/E = BT1-3, Fn+R = 2.4G, Fn+T = USB).
