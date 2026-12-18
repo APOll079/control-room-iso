@@ -249,3 +249,12 @@ labels probably are 2.4G and USB (M).
 
 Entry types: 1 mouse, 2 keyboard, 3 consumer, 5 vendor report, 6 macro, 8+ swallowed;
 type 0 or a bad validity word keeps the ROM code.
+
+## Command engine, transactions and the keymap bypass (round 4, subagent static RE; full notes in its scratch file)
+
+* RAM byte `0x200000b5` bit 6 (set by `04 19`, cleared by `04 18`) has one reader: the key handler at `0x3248`. While set it skips the flash keymap lookup (`0x24de`), so every key uses its ROM default (factory layout, both layers, all entry types). It does not drop or delay keys. It is also zeroed by the next GET that reads an ACK, by a NACKed begin, and by the END ACK. Normal lifetime is one USB round trip. Only `write_macros` sends `04 19`. H for the code, M that nothing else sets it.
+* Commit: a write's begin erases the target page, then every data packet is programmed on arrival (`base + 64*n`). END writes nothing and ignores `[8]`; it only replies with ACK and a byte sum.
+* In the data phase any packet is stored as page data, including an early `04 02` or a new `04 xx`. A page cut short that way lacks its validity word, so that layer falls back to the ROM defaults (factory keys) until it is written again. There is no rollback.
+* The state-machine timeout (about 2 s, M) resets to idle without touching flash. The app waits it out (4.5 s) before the next begin after a failure that came after the ACK, then retries the page.
+* Reads end in a state that needs END; the next begin is NACKed until END or the timeout.
+* A write right after opcode `0x20` can be silently skipped (live-LED flag). The app never sends `0x20`.
