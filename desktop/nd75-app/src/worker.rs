@@ -170,6 +170,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
     // Watching a real keyboard: when to look again, and whether it went away.
     let mut watch_due: Option<Instant> = None;
     let mut lost = false;
+    let mut misses = 0u8;
     let mut reconnecting = false;
     loop {
         let wait = [
@@ -195,12 +196,18 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
         if cmd.is_none() && watch_due.is_some_and(|t| Instant::now() >= t) {
             watch_due = Some(Instant::now() + WATCH_EVERY);
             let present = nd75_protocol::hid::is_present();
+            if present {
+                misses = 0;
+            }
             if lost && present {
                 cmd = Some(Cmd::Connect { fake: false });
                 reconnecting = true;
             } else if !lost && dev.is_none() {
                 watch_due = None;
-            } else if !lost && !present {
+            } else if !lost && !present && {
+                misses += 1;
+                misses >= 2
+            } {
                 dev = None;
                 keep.set(None);
                 battery_due = None;
@@ -251,6 +258,9 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
             }
         }
         keep.run(dev.as_mut(), &emit);
+        if let Some(d) = dev.as_mut() {
+            d.close_if_open();
+        }
         if let (Some(d), Some(t)) = (dev.as_mut(), battery_due) {
             if Instant::now() >= t {
                 emit(Event::Battery(d.battery_level().unwrap_or(None)));

@@ -80,6 +80,8 @@ pub struct LightingTab {
     baseline_perkey: PerKeyMap,
     /// A write was sent and its result is awaited.
     awaiting_write: bool,
+    /// What the last write sent; becomes the baseline when it succeeds.
+    sent: Option<(RgbState, std::collections::BTreeMap<usize, [u8; 3]>)>,
     /// The effect to return to when leaving Per key.
     last_effect: u8,
     /// The colour painted with in Per key.
@@ -125,6 +127,7 @@ impl LightingTab {
             baseline_state: state,
             baseline_perkey: perkey.as_deref().and_then(parse_perkey).unwrap_or_default(),
             awaiting_write: false,
+            sent: None,
             last_effect: extras.last_effect,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -328,8 +331,10 @@ impl LightingTab {
         if self.awaiting_write {
             match &self.status {
                 Some(Ok(())) => {
-                    self.baseline_state = self.state;
-                    self.baseline_perkey = self.perkey.clone();
+                    if let Some((st, pk)) = self.sent.take() {
+                        self.baseline_state = st;
+                        self.baseline_perkey = pk;
+                    }
                     self.awaiting_write = false;
                 }
                 Some(Err(_)) => self.awaiting_write = false,
@@ -342,7 +347,13 @@ impl LightingTab {
         let mut go = false;
         let unsaved = self.unwritten() && !self.sending;
         theme::page_header(ui, "Lighting", "", |ui| {
-            if theme::primary(ui, "Write to keyboard", !self.sending).clicked() {
+            if theme::primary(
+                ui,
+                "Write to keyboard",
+                !self.sending && (self.state.mode != MODE_PER_KEY || self.perkey_loaded),
+            )
+            .clicked()
+            {
                 go = true;
             }
             if unsaved {
@@ -376,6 +387,7 @@ impl LightingTab {
         if go {
             self.end_edit();
             self.awaiting_write = true;
+            self.sent = Some((self.state, self.perkey.clone()));
             self.sending = true;
             self.status = None;
             if per_key {
