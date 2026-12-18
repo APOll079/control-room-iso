@@ -706,11 +706,7 @@ impl KeymapTab {
         for f in &layout.fixed_keys {
             ui.add_space(6.0);
             ui.label(
-                RichText::new(format!(
-                    "The dashed {} {} key can't be changed here.",
-                    f.label,
-                    f.sublabel.unwrap_or("")
-                ))
+                RichText::new("Chilkey sold an ISO keyboard and built software with no entry for its ISO key. Total garbage, Chilkey.")
                 .color(MUTED)
                 .size(13.5),
             );
