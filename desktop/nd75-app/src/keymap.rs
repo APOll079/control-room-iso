@@ -703,15 +703,6 @@ impl KeymapTab {
             }
         }
 
-        for _ in &layout.fixed_keys {
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("This key can't be changed, because Chilkey sold an ISO keyboard and built software with no entry for its ISO key. Total garbage, Chilkey.")
-                .color(MUTED)
-                .size(13.5),
-            );
-        }
-
         self.picker_ui(ui.ctx(), layout, legends);
         self.confirm_ui(ui.ctx(), layout, legends, send);
     }
