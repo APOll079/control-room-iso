@@ -141,7 +141,6 @@ fn aluminium(ctx: &egui::Context) -> egui::TextureHandle {
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Alpha,
-    Mod,
 }
 
 struct Palette {
@@ -162,30 +161,11 @@ fn palette(k: Kind) -> Palette {
             text: c(0x1c, 0x1b, 0x19),
             sub: c(0x7a, 0x75, 0x6b),
         },
-        Kind::Mod => Palette {
-            top: c(0xde, 0xda, 0xd1),
-            skirt: c(0xbc, 0xb6, 0xa9),
-            fn_top: c(0xec, 0xd6, 0xc6),
-            text: c(0x33, 0x31, 0x2c),
-            sub: c(0x7a, 0x75, 0x6b),
-        },
     }
 }
 
-fn kind_of(k: &PhysicalKey) -> Kind {
-    let b = k.default_base;
-    let u = if b.page == nd75_protocol::KeyPage::Keyboard {
-        b.usage_low
-    } else {
-        0
-    };
-    // Esc and Enter are drawn like the letter keys.
-    let alpha = (0x04..=0x29).contains(&u) || (0x2d..=0x38).contains(&u) || u == 0x2c || u == 0x64;
-    if alpha {
-        Kind::Alpha
-    } else {
-        Kind::Mod
-    }
+fn kind_of(_k: &PhysicalKey) -> Kind {
+    Kind::Alpha
 }
 
 pub struct Keyboard<'a> {

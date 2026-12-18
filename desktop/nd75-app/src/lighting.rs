@@ -59,6 +59,8 @@ pub struct LightingTab {
     touched: bool,
     /// Paint the selection with the current colour on the next frame.
     paint: bool,
+    /// The effect to return to when leaving Per key.
+    last_effect: u8,
 }
 
 impl LightingTab {
@@ -81,6 +83,7 @@ impl LightingTab {
             need_rgb: false,
             touched: false,
             paint: false,
+            last_effect: 0,
         }
     }
 
@@ -170,7 +173,25 @@ impl LightingTab {
                 go = true;
             }
         });
-        let per_key = self.state.mode == MODE_PER_KEY;
+        let mut per_key = self.state.mode == MODE_PER_KEY;
+        let mut mode_tab = per_key;
+        ui.add_space(4.0);
+        if theme::segmented(
+            ui,
+            "",
+            &mut mode_tab,
+            &[(false, "Effects"), (true, "Per key")],
+        ) {
+            if mode_tab {
+                self.last_effect = self.state.mode;
+                self.state.mode = MODE_PER_KEY;
+                self.need_read = true;
+            } else {
+                self.state.mode = self.last_effect;
+            }
+            self.touched = true;
+            per_key = mode_tab;
+        }
         if go {
             self.sending = true;
             self.status = None;
@@ -268,37 +289,38 @@ impl LightingTab {
         }
         ui.add_space(16.0);
 
-        theme::panel(ui, |ui| {
-            theme::heading(ui, "Effect");
-            ui.add_space(8.0);
-            let cols = 7usize;
-            let gap = 8.0;
-            let w = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor();
-            egui::Grid::new("effects")
-                .spacing([gap, gap])
-                .show(ui, |ui| {
-                    let names = LIGHTING_MODE_NAMES.iter().chain(["Per key"].iter());
-                    for (i, name) in names.enumerate() {
-                        if theme::tile(ui, name, self.state.mode == i as u8, w).clicked() {
-                            if i as u8 == MODE_PER_KEY && self.state.mode != MODE_PER_KEY {
-                                self.need_read = true;
+        if !per_key {
+            theme::panel(ui, |ui| {
+                theme::heading(ui, "Effect");
+                ui.add_space(8.0);
+                let cols = 7usize;
+                let gap = 8.0;
+                let w = ((ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32).floor();
+                egui::Grid::new("effects")
+                    .spacing([gap, gap])
+                    .show(ui, |ui| {
+                        for (i, name) in LIGHTING_MODE_NAMES.iter().enumerate() {
+                            if theme::tile(ui, name, self.state.mode == i as u8, w).clicked() {
+                                if i as u8 == MODE_PER_KEY && self.state.mode != MODE_PER_KEY {
+                                    self.need_read = true;
+                                }
+                                self.state.mode = i as u8;
+                                let dirs = mode_directions(i as u8);
+                                if !dirs.is_empty()
+                                    && !dirs.iter().any(|(d, _)| *d == self.state.direction)
+                                {
+                                    // The official tool's defaults: Down for
+                                    // Scrolling, Left for the others.
+                                    self.state.direction = if i == 9 { 3 } else { 0 };
+                                }
                             }
-                            self.state.mode = i as u8;
-                            let dirs = mode_directions(i as u8);
-                            if !dirs.is_empty()
-                                && !dirs.iter().any(|(d, _)| *d == self.state.direction)
-                            {
-                                // The official tool's defaults: Down for
-                                // Scrolling, Left for the others.
-                                self.state.direction = if i == 9 { 3 } else { 0 };
+                            if (i + 1) % cols == 0 {
+                                ui.end_row();
                             }
                         }
-                        if (i + 1) % cols == 0 {
-                            ui.end_row();
-                        }
-                    }
-                });
-        });
+                    });
+            });
+        }
         ui.add_space(12.0);
 
         ui.columns(2, |cols| {
@@ -307,15 +329,17 @@ impl LightingTab {
                 theme::heading(ui, "Colour");
                 ui.add_space(4.0);
                 let uses_color = mode_uses_color(self.state.mode);
-                ui.add_enabled_ui(uses_color && !per_key, |ui| {
-                    theme::segmented(
-                        ui,
-                        "",
-                        &mut self.state.rainbow,
-                        &[(false, "Single colour"), (true, "Rainbow")],
-                    );
-                    ui.add_space(10.0);
-                });
+                if !per_key {
+                    ui.add_enabled_ui(uses_color && !per_key, |ui| {
+                        theme::segmented(
+                            ui,
+                            "",
+                            &mut self.state.rainbow,
+                            &[(false, "Single colour"), (true, "Rainbow")],
+                        );
+                        ui.add_space(10.0);
+                    });
+                }
                 let rainbow = (self.state.rainbow && !per_key) || !uses_color;
                 ui.add_enabled_ui(!rainbow, |ui| {
                     ui.horizontal_wrapped(|ui| {
@@ -389,13 +413,6 @@ impl LightingTab {
                             .color(MUTED)
                             .size(13.5),
                     );
-                } else if per_key {
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("Applied to the selected keys.")
-                            .color(MUTED)
-                            .size(13.5),
-                    );
                 } else if rainbow {
                     ui.add_space(6.0);
                     ui.label(
@@ -414,25 +431,27 @@ impl LightingTab {
                     if steps(ui, "brightness", &mut b) {
                         self.state.brightness = b;
                     }
-                    ui.add_space(10.0);
-                    theme::heading(ui, "Speed");
-                    let mut sp = self.state.speed;
-                    ui.add_enabled_ui(!per_key, |ui| {
-                        if steps(ui, "speed", &mut sp) {
-                            self.state.speed = sp;
+                    if !per_key {
+                        ui.add_space(10.0);
+                        theme::heading(ui, "Speed");
+                        let mut sp = self.state.speed;
+                        ui.add_enabled_ui(!per_key, |ui| {
+                            if steps(ui, "speed", &mut sp) {
+                                self.state.speed = sp;
+                            }
+                        });
+                        ui.add_space(10.0);
+                        theme::heading(ui, "Direction");
+                        let dirs = mode_directions(self.state.mode);
+                        if dirs.is_empty() {
+                            ui.label(
+                                RichText::new("This effect has no direction.")
+                                    .color(MUTED)
+                                    .size(13.5),
+                            );
+                        } else {
+                            theme::segmented(ui, "", &mut self.state.direction, dirs);
                         }
-                    });
-                    ui.add_space(10.0);
-                    theme::heading(ui, "Direction");
-                    let dirs = mode_directions(self.state.mode);
-                    if dirs.is_empty() {
-                        ui.label(
-                            RichText::new("This effect has no direction.")
-                                .color(MUTED)
-                                .size(13.5),
-                        );
-                    } else {
-                        theme::segmented(ui, "", &mut self.state.direction, dirs);
                     }
                 });
             });
