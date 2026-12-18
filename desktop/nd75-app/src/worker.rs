@@ -229,7 +229,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
             match (&mut dev, connecting) {
                 (None, _) => battery_due = None,
                 (Some(d), true) => {
-                    let page = d.read_settings_page().map_err(|e| e.to_string());
+                    let page = read_settings_retry(d);
                     emit(Event::Debounce {
                         wrote: false,
                         result: page.clone().map(|p| debounce_preset(&p)),
@@ -255,6 +255,22 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
             }
         }
     }
+}
+
+/// The first settings read after connecting (or after a replug) can go
+/// unanswered while the keyboard is still starting up, so try a few times.
+fn read_settings_retry(d: &mut Nd75Device) -> Result<nd75_protocol::Packet, String> {
+    let mut last = String::new();
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(600));
+        }
+        match d.read_settings_page() {
+            Ok(p) => return Ok(p),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(last)
 }
 
 fn handle(cmd: Cmd, dev: &mut Option<Nd75Device>, keep: &mut Keeper, emit: &dyn Fn(Event)) {
