@@ -93,6 +93,9 @@ pub fn install(ctx: &egui::Context) {
         s.spacing.interact_size.y = 32.0;
         s.spacing.slider_width = 220.0;
         s.interaction.selectable_labels = false;
+        // Hover text comes up almost at once.
+        s.interaction.tooltip_delay = 0.05;
+        s.interaction.show_tooltips_only_when_still = false;
 
         let v = &mut s.visuals;
         *v = egui::Visuals::light();

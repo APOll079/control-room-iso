@@ -371,3 +371,13 @@ If it vanishes the app shows the connect screen ("Keyboard unplugged") and retri
 the connection by itself every 2 s. Never tried on a real unplug (the fake keyboard
 can't be unplugged). Fn-layer slots 2.10 and 2.9 are labelled USB and 2.4G (the
 manual and the firmware agree: Fn+Q/W/E = BT1-3, Fn+R = 2.4G, Fn+T = USB).
+
+## Per key tools
+
+Lighting → Per key: press and drag over keys to paint them with the current colour;
+right-click copies a key's colour; quick selects (Letters, F-row, Numbers, Arrows,
+Modifiers, Invert); undo/redo (Ctrl+Z / Ctrl+Y); Clear all; recent colours (8);
+named groups; gradients (left to right, top to bottom). Recent colours and groups are
+stored with the lighting settings. Mirror left/right was left out: key widths differ
+per row, so mirrored keys do not line up. Page scrolling by left-drag is off, and
+the page column is centred in wide windows. Never tried on a real keyboard.

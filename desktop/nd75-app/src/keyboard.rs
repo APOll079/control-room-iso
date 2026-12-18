@@ -197,6 +197,11 @@ pub struct ShowOpts<'a> {
     pub brush: bool,
 }
 
+/// The key right-clicked since the last call.
+pub fn take_secondary(ctx: &egui::Context) -> Option<usize> {
+    ctx.data_mut(|d| d.remove_temp(egui::Id::new("nd75-key-secondary")))
+}
+
 /// The keys a brush stroke passed over since the last call, and whether a
 /// new stroke began.
 pub fn take_brush(ctx: &egui::Context) -> (Vec<usize>, bool) {
@@ -345,6 +350,10 @@ impl Keyboard<'_> {
                 }
             }
             if let Some(r) = &resp {
+                if r.secondary_clicked() {
+                    ui.ctx()
+                        .data_mut(|d| d.insert_temp(egui::Id::new("nd75-key-secondary"), k.slot));
+                }
                 if r.drag_started() {
                     ui.ctx().data_mut(|d| d.insert_temp(drag_id, k.slot));
                 }

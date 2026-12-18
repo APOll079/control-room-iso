@@ -12,6 +12,7 @@ mod keyboard;
 mod keymap;
 mod light_preview;
 mod lighting;
+mod lighting_tools;
 mod macros;
 mod paths;
 mod screen;
@@ -478,34 +479,45 @@ impl eframe::App for App {
                     )
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.set_max_width(1180.0);
-                        if !connected {
-                            self.connect_screen(ui);
-                            return;
-                        }
-                        self.keymap.macros = self.macros.summary();
-                        let send = |c: Cmd| self.worker.send(c);
-                        match self.tab {
-                            Tab::Keymap => self.keymap.ui(ui, &self.layout, self.legends, &send),
-                            Tab::Lighting => {
-                                self.lighting.ui(ui, &self.layout, self.legends, &send)
-                            }
-                            Tab::Macros => self.macros.ui(ui, self.legends, &send),
-                            Tab::Screen => self.screen.ui(ui, &send),
-                            Tab::Settings => {
-                                let before = self.variant;
-                                self.settings.ui(
-                                    ui,
-                                    &mut self.variant,
-                                    &mut self.legends,
-                                    &mut self.case,
-                                    &send,
-                                );
-                                if self.variant != before {
-                                    self.layout = layout(self.variant);
+                        // Centre the page column when the window is wider.
+                        let pad = ((ui.available_width() - 1180.0) / 2.0).max(0.0);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            ui.add_space(pad);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.x = 10.0;
+                                ui.set_max_width(1180.0);
+                                if !connected {
+                                    self.connect_screen(ui);
+                                    return;
                                 }
-                            }
-                        }
+                                self.keymap.macros = self.macros.summary();
+                                let send = |c: Cmd| self.worker.send(c);
+                                match self.tab {
+                                    Tab::Keymap => {
+                                        self.keymap.ui(ui, &self.layout, self.legends, &send)
+                                    }
+                                    Tab::Lighting => {
+                                        self.lighting.ui(ui, &self.layout, self.legends, &send)
+                                    }
+                                    Tab::Macros => self.macros.ui(ui, self.legends, &send),
+                                    Tab::Screen => self.screen.ui(ui, &send),
+                                    Tab::Settings => {
+                                        let before = self.variant;
+                                        self.settings.ui(
+                                            ui,
+                                            &mut self.variant,
+                                            &mut self.legends,
+                                            &mut self.case,
+                                            &send,
+                                        );
+                                        if self.variant != before {
+                                            self.layout = layout(self.variant);
+                                        }
+                                    }
+                                }
+                            });
+                        });
                     });
             });
     }
