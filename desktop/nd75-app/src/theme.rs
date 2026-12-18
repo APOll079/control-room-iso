@@ -115,7 +115,7 @@ pub fn install(ctx: &egui::Context) {
         v.slider_trailing_fill = true;
         v.handle_shape = egui::style::HandleShape::Circle;
         v.window_stroke = Stroke::new(1.0_f32, LINE);
-        v.window_corner_radius = CornerRadius::same(14);
+        v.window_corner_radius = CornerRadius::same(8);
         v.window_shadow = egui::Shadow {
             offset: [0, 8],
             blur: 24,
@@ -138,7 +138,7 @@ pub fn install(ctx: &egui::Context) {
             w.weak_bg_fill = fill;
             w.bg_stroke = Stroke::new(1.0_f32, stroke);
             w.fg_stroke = Stroke::new(1.0_f32, TEXT);
-            w.corner_radius = CornerRadius::same(10);
+            w.corner_radius = CornerRadius::same(6);
             w.expansion = 0.0;
         }
         v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
@@ -159,18 +159,18 @@ pub fn primary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
         egui::Button::new(RichText::new(text).color(color))
             .fill(fill)
             .stroke(Stroke::NONE)
-            .corner_radius(CornerRadius::same(12))
+            .corner_radius(CornerRadius::same(6))
             .min_size(Vec2::new(0.0, 32.0)),
     );
     if enabled {
         let shadow = egui::Shadow {
-            offset: [0, 5],
-            blur: 14,
+            offset: [0, 3],
+            blur: 8,
             spread: 0,
-            color: Color32::from_rgba_unmultiplied(0x00, 0x8b, 0x77, 80),
+            color: Color32::from_rgba_unmultiplied(0x00, 0x8b, 0x77, 60),
         };
         ui.painter()
-            .set(slot, shadow.as_shape(r.rect, CornerRadius::same(12)));
+            .set(slot, shadow.as_shape(r.rect, CornerRadius::same(6)));
     }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -182,7 +182,7 @@ pub fn secondary(ui: &mut Ui, text: &str, enabled: bool) -> Response {
         egui::Button::new(RichText::new(text).color(if enabled { TEXT } else { FAINT }))
             .fill(SURFACE)
             .stroke(Stroke::new(1.0_f32, LINE_STRONG))
-            .corner_radius(CornerRadius::same(12))
+            .corner_radius(CornerRadius::same(6))
             .min_size(Vec2::new(0.0, 32.0)),
     )
     .on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -198,8 +198,7 @@ pub fn link(ui: &mut Ui, text: &str) -> Response {
     let size = galley.size() + Vec2::new(20.0, 0.0);
     let (rect, r) = ui.allocate_exact_size(Vec2::new(size.x, 32.0), Sense::click());
     if r.hovered() {
-        ui.painter()
-            .rect_filled(rect, CornerRadius::same(10), HOVER);
+        ui.painter().rect_filled(rect, CornerRadius::same(6), HOVER);
     }
     let pos = rect.center() - galley.size() / 2.0;
     ui.painter().galley(pos, galley, TEXT_2);
@@ -238,7 +237,7 @@ pub fn segmented<T: PartialEq + Copy>(
         let (outer, _) =
             ui.allocate_exact_size(Vec2::new(total + pad * 2.0, h + pad * 2.0), Sense::hover());
         ui.painter()
-            .rect_filled(outer, CornerRadius::same(14), TRACK);
+            .rect_filled(outer, CornerRadius::same(8), TRACK);
         let mut x = outer.left() + pad;
         for (i, ((v, _), g)) in options.iter().zip(galleys).enumerate() {
             let rect = egui::Rect::from_min_size(
@@ -251,7 +250,7 @@ pub fn segmented<T: PartialEq + Copy>(
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             let on = *value == *v;
             let p = ui.painter();
-            let cr = CornerRadius::same(10);
+            let cr = CornerRadius::same(6);
             if on {
                 p.rect(
                     rect,
@@ -301,10 +300,10 @@ pub fn note(ui: &mut Ui, ok: bool, text: &str) {
 
 fn soft_shadow() -> egui::Shadow {
     egui::Shadow {
-        offset: [0, 6],
-        blur: 22,
+        offset: [0, 3],
+        blur: 12,
         spread: 0,
-        color: Color32::from_rgba_unmultiplied(0x17, 0x33, 0x2d, 22),
+        color: Color32::from_rgba_unmultiplied(0x17, 0x33, 0x2d, 12),
     }
 }
 
@@ -313,7 +312,7 @@ pub fn panel<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     egui::Frame::new()
         .fill(SURFACE)
         .stroke(Stroke::new(1.0_f32, LINE))
-        .corner_radius(CornerRadius::same(20))
+        .corner_radius(CornerRadius::same(8))
         .shadow(soft_shadow())
         .inner_margin(egui::Margin::symmetric(22, 18))
         .show(ui, |ui| {
@@ -341,7 +340,7 @@ pub fn tile(ui: &mut Ui, text: &str, selected: bool, width: f32) -> Response {
     };
     p.rect(
         rect,
-        CornerRadius::same(12),
+        CornerRadius::same(6),
         fill,
         Stroke::new(1.0_f32, stroke),
         egui::StrokeKind::Inside,
@@ -364,7 +363,7 @@ pub fn card_frame() -> egui::Frame {
     egui::Frame::new()
         .fill(SURFACE)
         .stroke(Stroke::new(1.0_f32, LINE))
-        .corner_radius(CornerRadius::same(16))
+        .corner_radius(CornerRadius::same(8))
         .shadow(soft_shadow())
         .inner_margin(egui::Margin::same(18))
 }

@@ -289,8 +289,8 @@ impl App {
                     ui.allocate_exact_size(Vec2::new(g.size().x + 32.0, 36.0), Sense::click());
                 let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
                 let cr = egui::CornerRadius {
-                    nw: 12,
-                    ne: 12,
+                    nw: 8,
+                    ne: 8,
                     sw: 0,
                     se: 0,
                 };
