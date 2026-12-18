@@ -263,6 +263,7 @@ impl KeymapTab {
     pub fn on_read(&mut self, r: Result<(Box<Layer9>, Box<Layer9>), String>) {
         match r {
             Ok((b, f)) => {
+                self.undo = None;
                 self.read = ReadState::Ok(Read::new(b, f));
                 if let Some(slot) = self.open_after_read.take() {
                     self.open_picker(slot);
@@ -271,6 +272,24 @@ impl KeymapTab {
             Err(e) => {
                 self.open_after_read = None;
                 self.read = ReadState::Error(e);
+            }
+        }
+    }
+
+    /// Runs even when the Keymap tab is not shown: the second layer of a load.
+    pub fn pump(&mut self, send: &dyn Fn(Cmd)) {
+        if self.load_next {
+            self.load_next = false;
+            if let (Some(Pending::Load { layer, target, .. }), ReadState::Ok(r)) =
+                (&self.pending, &self.read)
+            {
+                self.write = WriteStatus::Busy("Starting");
+                send(Cmd::Write {
+                    source: Source::Keymap,
+                    layer: *layer,
+                    expect: Box::new(*r.raw(*layer)),
+                    change: Change::Restore(target.clone()),
+                });
             }
         }
     }
@@ -651,20 +670,7 @@ impl KeymapTab {
                 }
             }
         }
-        if self.load_next {
-            self.load_next = false;
-            if let (Some(Pending::Load { layer, target, .. }), ReadState::Ok(r)) =
-                (&self.pending, &self.read)
-            {
-                self.write = WriteStatus::Busy("Starting");
-                send(Cmd::Write {
-                    source: Source::Keymap,
-                    layer: *layer,
-                    expect: Box::new(*r.raw(*layer)),
-                    change: Change::Restore(target.clone()),
-                });
-            }
-        }
+        self.pump(send);
         theme::page_header(ui, "Keymap", "", |ui| {
             if ok && theme::secondary(ui, "Reset base layer", !self.busy()).clicked() {
                 do_reset = true;
@@ -1165,6 +1171,7 @@ impl KeymapTab {
             .slot()
             .and_then(|s| layout.keys.iter().find(|k| k.slot == s));
         if p.slot().is_some() && key.is_none() {
+            self.pending = None;
             return;
         }
         let busy = matches!(self.write, WriteStatus::Busy(_));

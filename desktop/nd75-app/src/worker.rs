@@ -606,6 +606,23 @@ fn write(
             problems.join("; ")
         ));
     }
+    let slots: Vec<usize> = match &change {
+        Change::Slot { slot, .. } => vec![*slot],
+        Change::Slots(list) => list.iter().map(|(s, _)| *s).collect(),
+        Change::Restore(_) => vec![],
+    };
+    if slots.iter().any(|s| *s >= 143) {
+        return Err("Not writing: that key can't be changed.".into());
+    }
+    if let Change::Restore(t) = &change {
+        let problems = raw_layer_problems(&t[..]);
+        if !problems.is_empty() {
+            return Err(format!(
+                "Not writing: the saved layer looks wrong ({}).",
+                problems.join("; ")
+            ));
+        }
+    }
     let target = match change {
         Change::Slot { slot, bytes } => patch_slot(&fresh, slot, bytes),
         Change::Slots(list) => list

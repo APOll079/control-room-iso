@@ -236,9 +236,10 @@ impl LightingTab {
     /// A keyboard connected: load its lighting when the tab is shown.
     pub fn on_connect(&mut self) {
         self.need_rgb = true;
-        self.touched = false;
+        // Unwritten edits survive a reconnect.
+        self.touched = self.unwritten();
         self.perkey_loaded = false;
-        self.perkey_edited = false;
+        self.perkey_edited = self.perkey != self.baseline_perkey;
     }
 
     /// The keyboard's current lighting; ignored once the user has changed something.
@@ -279,8 +280,10 @@ impl LightingTab {
                     self.perkey = read;
                     self.undo.clear();
                     self.redo.clear();
+                    self.baseline_perkey = self.perkey.clone();
+                } else {
+                    self.baseline_perkey.clear();
                 }
-                self.baseline_perkey = self.perkey.clone();
             }
             Err(e) => self.status = Some(Err(format!("Couldn't read the key colours: {e}"))),
         }
@@ -1267,6 +1270,9 @@ mod tests {
         t.touched = true;
         t.on_rgb(Ok(DEFAULT_RGB_STATE));
         assert_eq!(t.state, read);
+        t.on_connect();
+        assert!(t.touched, "unwritten edits survive a reconnect");
+        t.state = t.baseline_state;
         t.on_connect();
         assert!(!t.touched);
         t.on_rgb(Ok(RgbState {

@@ -99,6 +99,21 @@ impl Nd75Device {
     /// `04 18`, `04 17` `[8]=1`, ACK, the page, `04 02`. The keyboard erases the
     /// page when it ACKs, so only call this with a page from `with_debounce`.
     pub fn write_settings_page(&mut self, page: &Packet) -> Result<()> {
+        // The page is erased once the keyboard ACKs, so a failure after that
+        // is retried with the same page.
+        let mut last = self.write_settings_once(page);
+        for _ in 0..2 {
+            if last.is_ok() {
+                break;
+            }
+            self.close_if_open();
+            ms(300);
+            last = self.write_settings_once(page);
+        }
+        last
+    }
+
+    fn write_settings_once(&mut self, page: &Packet) -> Result<()> {
         self.begin_transaction()?;
         ms(STEP_MS);
         self.control
@@ -115,6 +130,20 @@ impl Nd75Device {
     }
 
     /// Read the key debounce preset (1..=5).
+    /// A read to edit from. An all-zero page is re-read a few times first: a
+    /// real page ends in AA 55, and an empty read would reset it to factory.
+    fn read_settings_for_edit(&mut self) -> Result<Packet> {
+        let mut page = self.read_settings_page()?;
+        for _ in 0..3 {
+            if !page.iter().all(|&b| b == 0) {
+                break;
+            }
+            ms(300);
+            page = self.read_settings_page()?;
+        }
+        Ok(page)
+    }
+
     pub fn debounce(&mut self) -> Result<u8> {
         Ok(debounce_preset(&self.read_settings_page()?))
     }
@@ -122,7 +151,7 @@ impl Nd75Device {
     /// Read, change only the debounce byte, write, read again and compare.
     /// Returns the preset read back.
     pub fn set_debounce(&mut self, preset: u8) -> Result<u8> {
-        let current = self.read_settings_page()?;
+        let current = self.read_settings_for_edit()?;
         let target = with_debounce(&current, preset)?;
         self.write_settings_page(&target)?;
         let after = self.read_settings_page()?;
@@ -142,7 +171,7 @@ impl Nd75Device {
     /// Read, change only the sleep byte, write, read again and compare.
     /// Returns the preset read back.
     pub fn set_sleep(&mut self, preset: u8) -> Result<u8> {
-        let current = self.read_settings_page()?;
+        let current = self.read_settings_for_edit()?;
         let target = with_sleep(&current, preset)?;
         self.write_settings_page(&target)?;
         let after = self.read_settings_page()?;
@@ -157,7 +186,7 @@ impl Nd75Device {
     /// Read, change only one flag's byte, write, read again and compare.
     /// Returns the flags read back.
     pub fn set_flag(&mut self, flag: Flag, on: bool) -> Result<[bool; 4]> {
-        let current = self.read_settings_page()?;
+        let current = self.read_settings_for_edit()?;
         let target = with_flag(&current, flag, on)?;
         self.write_settings_page(&target)?;
         let after = self.read_settings_page()?;
@@ -292,6 +321,12 @@ impl Nd75Device {
     /// [`crate::macros::encode_macros`]. Same steps as the official
     /// configurator: 04 19, 04 15 with the packet count, the packets, 04 02.
     pub fn write_macros(&mut self, packets: &[crate::Packet]) -> Result<()> {
+        if packets.len() > crate::macros::MAX_PACKETS {
+            return Err(Error::Unexpected(format!(
+                "{} macro packets is more than the keyboard holds",
+                packets.len()
+            )));
+        }
         self.open = true;
         self.control.send_feature(&begin_tx_rgb_packet())?;
         ms(STEP_MS);
@@ -300,7 +335,9 @@ impl Nd75Device {
         self.control
             .send_feature(&command_packet_param(op::WRITE_MACROS, packets.len() as u8))?;
         ms(STEP_MS);
-        self.control.receive_feature()?;
+        if !is_ack(&self.control.receive_feature()?) {
+            return Err(Error::NoAck("the macro write"));
+        }
         ms(STEP_MS);
         for p in packets {
             self.control.send_feature(p)?;
