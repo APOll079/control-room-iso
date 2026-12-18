@@ -223,10 +223,14 @@ keyboard.
 - Keymap writes always: re-read layer → refuse if it changed since the UI's
   read → patch only the target slots (unknown bytes preserved) → write →
   read back. Undo restores the whole layer. Reset base layer skips slots
-  stored as 00000000 and the Fn key.
+  stored as 00000000; it now includes the Fn key.
 - Fn layer: the official tool stores plain keys on the Fn layer too (Fn+A
   sends A); the board shows built-in Fn functions (red) only where the Fn slot
   is empty.
+- Every key can be edited or dragged, including the Fn key and the
+  built-in Fn-layer keys (owner's call; remapping Fn can lose the Fn layer,
+  fix by writing a saved config back). Official-profile import still skips
+  those keys.
 - Macro run-mode/count live in the **key binding** (`[6,idx,mode,count]`),
   not in the macro data. Writing macros replaces **all** macros.
 - Macro recording handles egui `Event::Copy/Cut/Paste` (otherwise Ctrl+C
