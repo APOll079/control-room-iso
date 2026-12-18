@@ -148,7 +148,7 @@ All five reads ACKed and returned the expected packet counts.
   Slot 107 (the ISO `#` key in the official layout) has no LED entry; slot
   67 does and no ISO key claims it, so the app maps `#` to slot 67 as a
   guess. Slot 111 is the ISO `<` key's LED (LED 85, between Left Shift
-  and Z; the app colours it). Slot 110 (LED 75) probably belongs to `#`, not 67
+  and Z; the app colours it; confirmed on hardware). Slot 110 (LED 75) probably belongs to `#`, not 67
   (untested). Slots 95, 96, 110 are preserved, unedited, on write.
 * LED brightness: output stage `0xb164` multiplies every LED by a level
   from the table at `0x151ac` (`00 30 60 90 c0 ff ff ff`), indexed
@@ -219,8 +219,8 @@ Bytes [0..4] are folded into RAM byte 0x200000b1 (with 0/1 values: [0] bits 0-3,
 | Byte | Effect |
 |---|---|
 | [1] | Nothing. The owner's `01` is a dead field. Writing 2 or 4 would set bit 5/6, so don't. |
-| [2] | Block Alt+Tab (bit 5). |
-| [3] | Block Alt+F4 (bit 6). |
+| [2] | Block Alt+Tab (bit 5). Confirmed on hardware (Right Alt; wev showed Tab only with the block off). |
+| [3] | Block Alt+F4 (bit 6). Confirmed on hardware, same test. |
 | [4] bit 0 | Win-key lock: drops Left Win, Right Win and Menu. Only while OS mode (0x2000004c) is Windows. Persistence M: boot state comes from a separate flash page at 0x800e. |
 | [5] | Latching Fn: keycode 0xAF toggles a latch (0x200000d8) that the keymap lookup at 0x24de uses. LED 0x73 blinks while latched (M). |
 

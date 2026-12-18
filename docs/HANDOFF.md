@@ -273,7 +273,8 @@ keyboard.
    ANSI has only been tested against `FakeNd75`.
 2. The Operating system row (Fn+A / Fn+S) sends the 0x28 packet, which
    firmware V1.01 ignores; no working mechanism is known. Settings has four
-   rows built on settings-page bytes (static RE only, never on hardware):
+   rows built on settings-page bytes (static RE; Block Alt+Tab and Block Alt+F4
+   confirmed on hardware with Right Alt, Left Alt not tested):
    Windows key lock `[4]`, Fn lock `[5]`, Block Alt+Tab `[2]`, Block Alt+F4
    `[3]` (`Flag` in `settings_page.rs`, one read-modify-write each, applied on
    click). `[2]`/`[3]` are not loaded at boot, so they reset on power loss.
