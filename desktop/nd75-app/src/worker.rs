@@ -222,6 +222,9 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
                 _ => {}
             }
             handle(cmd, &mut dev, &mut keep, &emit);
+            if let Some(d) = dev.as_mut() {
+                d.close_if_open();
+            }
             if std::mem::take(&mut reconnecting) && dev.is_none() {
                 // Still can't open it: keep trying.
                 lost = true;

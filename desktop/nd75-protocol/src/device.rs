@@ -35,11 +35,23 @@ pub struct FirmwareInfo {
 pub struct Nd75Device {
     control: Box<dyn Transport>,
     screen: Option<Box<dyn Transport>>,
+    /// A begin was sent and its END has not been acknowledged yet.
+    open: bool,
 }
 
 impl Nd75Device {
     pub fn new(control: Box<dyn Transport>, screen: Option<Box<dyn Transport>>) -> Self {
-        Self { control, screen }
+        Self {
+            control,
+            screen,
+            open: false,
+        }
+    }
+    /// Send END if a failed command left a transaction open. No-op otherwise.
+    pub fn close_if_open(&mut self) {
+        if self.open {
+            let _ = self.end_transaction();
+        }
     }
     /// DEVICE_INFO: version is `"V" + (r[9] * 10 + r[8])`.
     pub fn firmware_version(&mut self) -> Result<FirmwareInfo> {
@@ -243,6 +255,7 @@ impl Nd75Device {
             ms(KEYMAP_PACKET_MS);
         }
         ms(LONG_MS);
+        self.open = false;
         self.control.send_feature(&end_packet_param(1))?;
         ms(30);
         self.control.receive_feature()?;
@@ -279,6 +292,7 @@ impl Nd75Device {
     /// [`crate::macros::encode_macros`]. Same steps as the official
     /// configurator: 04 19, 04 15 with the packet count, the packets, 04 02.
     pub fn write_macros(&mut self, packets: &[crate::Packet]) -> Result<()> {
+        self.open = true;
         self.control.send_feature(&begin_tx_rgb_packet())?;
         ms(STEP_MS);
         self.control.receive_feature()?;
@@ -381,6 +395,7 @@ impl Nd75Device {
     }
 
     fn begin_transaction(&mut self) -> Result<()> {
+        self.open = true;
         self.control.send_feature(&begin_tx_packet())?;
         ms(STEP_MS);
         self.control.receive_feature()?;
@@ -388,6 +403,7 @@ impl Nd75Device {
     }
 
     fn end_transaction(&mut self) -> Result<()> {
+        self.open = false;
         self.control.send_feature(&end_packet())?;
         ms(STEP_MS);
         self.control.receive_feature()?;
