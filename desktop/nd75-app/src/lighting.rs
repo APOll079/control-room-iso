@@ -165,16 +165,11 @@ impl LightingTab {
         send: &dyn Fn(Cmd),
     ) {
         let mut go = false;
-        theme::page_header(
-            ui,
-            "Lighting",
-            "Choose an effect and colour, then send it. The keyboard keeps it after a restart.",
-            |ui| {
-                if theme::primary(ui, "Write to keyboard", !self.sending).clicked() {
-                    go = true;
-                }
-            },
-        );
+        theme::page_header(ui, "Lighting", "", |ui| {
+            if theme::primary(ui, "Write to keyboard", !self.sending).clicked() {
+                go = true;
+            }
+        });
         let per_key = self.state.mode == MODE_PER_KEY;
         if go {
             self.sending = true;
@@ -196,11 +191,7 @@ impl LightingTab {
             send(Cmd::ReadPerKey);
         }
         match &self.status {
-            Some(Ok(())) => theme::note(
-                ui,
-                true,
-                "Written. The keyboard shows it now and keeps it after a restart.",
-            ),
+            Some(Ok(())) => theme::note(ui, true, "Saved to the keyboard."),
             Some(Err(e)) => theme::note(ui, false, &format!("Couldn't send: {e}")),
             None => {}
         }
@@ -317,79 +308,79 @@ impl LightingTab {
                 ui.add_space(4.0);
                 let uses_color = mode_uses_color(self.state.mode);
                 ui.add_enabled_ui(uses_color && !per_key, |ui| {
-                theme::segmented(
-                    ui,
-                    "",
-                    &mut self.state.rainbow,
-                    &[(false, "Single colour"), (true, "Rainbow")],
-                );
-                ui.add_space(10.0);
+                    theme::segmented(
+                        ui,
+                        "",
+                        &mut self.state.rainbow,
+                        &[(false, "Single colour"), (true, "Rainbow")],
+                    );
+                    ui.add_space(10.0);
                 });
                 let rainbow = (self.state.rainbow && !per_key) || !uses_color;
                 ui.add_enabled_ui(!rainbow, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
-                    for (r, g, b) in [
-                        (255, 255, 255),
-                        (255, 0, 0),
-                        (255, 96, 0),
-                        (255, 200, 0),
-                        (0, 200, 60),
-                        (0, 180, 255),
-                        (40, 60, 255),
-                        (170, 0, 255),
-                        (255, 0, 140),
-                    ] {
-                        let (rect, resp) =
-                            ui.allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
-                        let chosen = self.state.color == Color { r, g, b };
-                        let p = ui.painter();
-                        if chosen {
-                            p.rect_stroke(
-                                rect.expand(1.0),
-                                5.0,
-                                egui::Stroke::new(2.0_f32, theme::TEXT),
-                                egui::StrokeKind::Outside,
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+                        for (r, g, b) in [
+                            (255, 255, 255),
+                            (255, 0, 0),
+                            (255, 96, 0),
+                            (255, 200, 0),
+                            (0, 200, 60),
+                            (0, 180, 255),
+                            (40, 60, 255),
+                            (170, 0, 255),
+                            (255, 0, 140),
+                        ] {
+                            let (rect, resp) = ui
+                                .allocate_exact_size(egui::vec2(30.0, 30.0), egui::Sense::click());
+                            let chosen = self.state.color == Color { r, g, b };
+                            let p = ui.painter();
+                            if chosen {
+                                p.rect_stroke(
+                                    rect.expand(1.0),
+                                    5.0,
+                                    egui::Stroke::new(2.0_f32, theme::TEXT),
+                                    egui::StrokeKind::Outside,
+                                );
+                            }
+                            p.rect(
+                                rect,
+                                4.0,
+                                Color32::from_rgb(r, g, b),
+                                egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
+                                egui::StrokeKind::Inside,
                             );
+                            if resp
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .clicked()
+                            {
+                                self.state.color = Color { r, g, b };
+                                self.picker.set([r, g, b]);
+                                self.paint = true;
+                            }
                         }
-                        p.rect(
-                            rect,
-                            4.0,
-                            Color32::from_rgb(r, g, b),
-                            egui::Stroke::new(1.0_f32, Color32::from_black_alpha(40)),
-                            egui::StrokeKind::Inside,
-                        );
-                        if resp
-                            .on_hover_cursor(egui::CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.state.color = Color { r, g, b };
-                            self.picker.set([r, g, b]);
+                    });
+                    ui.add_space(10.0);
+                    let mut rgb = [self.state.color.r, self.state.color.g, self.state.color.b];
+                    if colour_button(ui, "Custom", rgb, self.picking).clicked() {
+                        self.picking = !self.picking;
+                        self.picker.set(rgb);
+                    }
+                    if self.picking {
+                        ui.add_space(8.0);
+                        let (changed, done) = colour_picker::picker(ui, &mut self.picker, &mut rgb);
+                        if changed {
+                            self.state.color = Color {
+                                r: rgb[0],
+                                g: rgb[1],
+                                b: rgb[2],
+                            };
                             self.paint = true;
                         }
+                        if done {
+                            self.picking = false;
+                        }
                     }
-                });
-                ui.add_space(10.0);
-                let mut rgb = [self.state.color.r, self.state.color.g, self.state.color.b];
-                if colour_button(ui, "Custom", rgb, self.picking).clicked() {
-                    self.picking = !self.picking;
-                    self.picker.set(rgb);
-                }
-                if self.picking {
-                    ui.add_space(8.0);
-                    let (changed, done) = colour_picker::picker(ui, &mut self.picker, &mut rgb);
-                    if changed {
-                        self.state.color = Color {
-                            r: rgb[0],
-                            g: rgb[1],
-                            b: rgb[2],
-                        };
-                        self.paint = true;
-                    }
-                    if done {
-                        self.picking = false;
-                    }
-                }
                 });
                 if !uses_color {
                     ui.add_space(6.0);
@@ -408,7 +399,7 @@ impl LightingTab {
                 } else if rainbow {
                     ui.add_space(6.0);
                     ui.label(
-                        RichText::new("Rainbow uses the effect's own colours, so the colour above isn't used.")
+                        RichText::new("Rainbow ignores the colour above.")
                             .color(MUTED)
                             .size(13.5),
                     );

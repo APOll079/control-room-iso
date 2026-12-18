@@ -24,7 +24,6 @@ const R_TOP: f32 = 5.0;
 
 const REMAPPED: Color32 = Color32::from_rgb(0xb4, 0x41, 0x0f);
 const BUILT_IN: Color32 = Color32::from_rgb(0xc4, 0x1a, 0x1a);
-const BUILT_IN_ON_DARK: Color32 = Color32::from_rgb(0xff, 0x8a, 0x80);
 const SELECTED: Color32 = Color32::from_rgb(0xea, 0x58, 0x0c);
 
 /// The ND75's case colours (the standard model, not the LP), sampled from
@@ -143,7 +142,6 @@ fn aluminium(ctx: &egui::Context) -> egui::TextureHandle {
 enum Kind {
     Alpha,
     Mod,
-    Accent,
 }
 
 struct Palette {
@@ -171,13 +169,6 @@ fn palette(k: Kind) -> Palette {
             text: c(0x33, 0x31, 0x2c),
             sub: c(0x7a, 0x75, 0x6b),
         },
-        Kind::Accent => Palette {
-            top: c(0x45, 0x43, 0x3e),
-            skirt: c(0x2c, 0x2b, 0x28),
-            fn_top: c(0x45, 0x43, 0x3e),
-            text: c(0xf3, 0xf2, 0xee),
-            sub: Color32::from_rgba_unmultiplied(0xf3, 0xf2, 0xee, 190),
-        },
     }
 }
 
@@ -188,10 +179,8 @@ fn kind_of(k: &PhysicalKey) -> Kind {
     } else {
         0
     };
-    if u == 0x29 || u == 0x28 {
-        return Kind::Accent;
-    }
-    let alpha = (0x04..=0x27).contains(&u) || (0x2d..=0x38).contains(&u) || u == 0x2c || u == 0x64;
+    // Esc and Enter are drawn like the letter keys.
+    let alpha = (0x04..=0x29).contains(&u) || (0x2d..=0x38).contains(&u) || u == 0x2c || u == 0x64;
     if alpha {
         Kind::Alpha
     } else {
@@ -364,11 +353,7 @@ impl Keyboard<'_> {
             let text = if over.is_some() {
                 REMAPPED
             } else if built.is_some() {
-                if kind == Kind::Accent {
-                    BUILT_IN_ON_DARK
-                } else {
-                    BUILT_IN
-                }
+                BUILT_IN
             } else {
                 palette(kind).text
             };
@@ -389,12 +374,7 @@ impl Keyboard<'_> {
             );
 
             if let Some(r) = resp {
-                let tip = match (over, built) {
-                    (Some(o), _) => format!("{} → {o}", legend.label),
-                    (None, Some(b)) => format!("{b} ({})", legend.label),
-                    _ => legend.label.clone(),
-                };
-                if r.on_hover_text(tip).clicked() {
+                if r.clicked() {
                     clicked = Some(k.slot);
                 }
             }
@@ -654,7 +634,7 @@ fn draw_cap(p: &egui::Painter, geo: &Geo, kind: Kind, st: CapStyle, legend: &Leg
                 sw: 0,
                 se: 0,
             },
-            Color32::from_white_alpha(if kind == Kind::Accent { 8 } else { 40 }),
+            Color32::from_white_alpha(40),
         );
     }
     if let Some(c) = st.dashed {

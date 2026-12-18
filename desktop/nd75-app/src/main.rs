@@ -206,19 +206,19 @@ impl App {
                 Variant::Iso => "ISO",
                 Variant::Ansi => "ANSI",
             };
-            ui.label(RichText::new(name).color(dim));
+            ui.label(RichText::new(name).font(semibold(15.0)).color(light));
             if let Conn::Connected { firmware, fake } = &self.conn {
                 let t = if *fake {
                     format!("Pretend keyboard \u{b7} firmware {firmware}")
                 } else {
                     format!("Connected by USB \u{b7} firmware {firmware}")
                 };
-                ui.label(RichText::new(t).color(dim).size(13.5));
+                ui.label(RichText::new(t).font(semibold(15.0)).color(light));
                 if let Some(b) = self.battery {
                     ui.label(
                         RichText::new(format!("Battery {b}/5"))
-                            .color(dim)
-                            .size(13.5),
+                            .font(semibold(15.0))
+                            .color(light),
                     );
                 }
             }
@@ -338,8 +338,8 @@ impl App {
                 ui.label(RichText::new("Not found?").font(medium(16.0)));
                 ui.add_space(4.0);
                 for t in [
-                    "Bluetooth and 2.4 GHz don't work for this; it needs the cable and USB mode (Fn+T).",
-                    "Close the official configurator or a browser tab using the keyboard.",
+                    "Needs the cable and USB mode (Fn+T).",
+                    "Close the official configurator.",
                 ] {
                     ui.label(RichText::new(t).color(TEXT_2));
                 }
@@ -347,9 +347,9 @@ impl App {
                     let rule_installed = udev_install::rule_installed();
                     ui.label(
                         RichText::new(if rule_installed {
-                            "Your user needs access to the keyboard. The udev rule below is already installed; unplug and replug the keyboard."
+                            "The udev rule is installed. Unplug and replug the keyboard."
                         } else {
-                            "Your user needs access to the keyboard. Add this udev rule, then unplug and replug:"
+                            "Add this udev rule, then unplug and replug:"
                         })
                         .color(TEXT_2),
                     );
@@ -383,19 +383,19 @@ impl App {
                         ui.add_space(2.0);
                     }
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new("Or save it yourself as /etc/udev/rules.d/70-nd75.rules, then run sudo udevadm control --reload.").color(MUTED).size(13.5));
+                        ui.label(RichText::new("Or save it as /etc/udev/rules.d/70-nd75.rules and run sudo udevadm control --reload.").color(MUTED).size(13.5));
                         if theme::link(ui, "Copy rule").clicked() {
                             ui.ctx().copy_text(rule.to_owned());
                         }
                     });
                 } else if cfg!(target_os = "macos") {
                     ui.label(
-                        RichText::new("If macOS blocks the keyboard, allow this app under System Settings → Privacy & Security → Input Monitoring.")
+                        RichText::new("If macOS blocks it, allow this app under Privacy & Security → Input Monitoring.")
                             .color(TEXT_2),
                     );
                 } else {
                     ui.label(
-                        RichText::new("On Windows no extra driver or permission should be needed.")
+                        RichText::new("No driver needed on Windows.")
                             .color(TEXT_2),
                     );
                 }

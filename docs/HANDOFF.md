@@ -140,10 +140,8 @@ desktop/
     paths.rs                 data_dir()/state_dir() via `directories`
     screen/mod.rs            Screen tab, Job, custom colours
     screen/{widgets,raster,themes,weather,picture}.rs
-    screen/info.rs, live.rs  system/other widget screens and their refresh
-    screen/sources.rs        /proc, /sys, hwmon (Linux) or `sysinfo` (other
-                             OSes), playerctl, hyprctl, .ics, Maildir,
-                             CoinGecko readers
+    screen/info.rs, live.rs  calendar and mail screens
+    screen/sources.rs        calendar (.ics) and Maildir readers
     screen/store.rs          history (last 20 sends) and presets
 docs/ND75_PROTOCOL_SPEC.md   protocol reference (updated with our findings)
 docs/FIRMWARE_NOTES.md       what the firmware itself does, per opcode
@@ -286,23 +284,19 @@ keyboard.
 4. Lighting brightness/speed ranges assumed 0–6 (manual: six levels).
 5. xdotool drags don't register in Xvfb; real drags (keymap swap, Per-key
    multi-select with Shift/Ctrl) weren't observed in testing, only coded.
-6. playerctl, hyprctl, hwmon and the CoinGecko price were never seen live
-   (parsers tested on samples).
-7. The Lighting tab reads the keyboard's current state (0x12) on connect and
+6. The Lighting tab reads the keyboard's current state (0x12) on connect and
    when first shown, unless a control was already changed (fake only; the
    real-board read matched the dump). Per-key colours are read (0x22) when
    entering Per key mode.
-8. Release packaging (`.github/workflows/release.yml`, tag `v*`) builds a
+7. Release packaging (`.github/workflows/release.yml`, tag `v*`) builds a
    Linux x86_64 tarball only. Windows/macOS binaries are not published.
-9. Windows/macOS: Ubuntu and Windows CI (fmt/clippy/test) pass; the macOS CI
+8. Windows/macOS: Ubuntu and Windows CI (fmt/clippy/test) pass; the macOS CI
    job (non-blocking in `ci.yml`) has never run because GitHub never gave it
    a runner. Nothing has been run on real Windows/macOS hardware. On those
-   OSes now-playing and the Hyprland workspace widget show "Linux only";
-   CPU/RAM/temps/network use `sysinfo`; the connect screen shows an OS hint
-   instead of the udev rule.
-10. Bluetooth / 2.4 GHz: USB only. The radio is a separate module; no HID
+   OSes the connect screen shows an OS hint instead of the udev rule.
+9. Bluetooth / 2.4 GHz: USB only. The radio is a separate module; no HID
    command switches mode or reports connection state.
-11. Per-key lighting, macro readback (0x14), Screen text options/scrolling,
+10. Per-key lighting, macro readback (0x14), Screen text options/scrolling,
     and animated themes sent as real frames are all new and tested against
     `FakeNd75` only. Per-key's ISO "#" key LED slot (67) is now confirmed
     against the firmware's own ROM table and the ISO layout (see
