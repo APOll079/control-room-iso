@@ -278,3 +278,10 @@ type 0 or a bad validity word keeps the ROM code.
 * The earlier note "settings `[9]` is brightness" was wrong: it is RGB-state byte `[9]`.
 * ISO `#` key: LED 75, listed at slot 110 (three tables agree, M-H). Slot 67 is LED 55, the ANSI `\` position. The app now uses 110 (was 67). Untested on hardware.
 * Dormant, probably unreachable: an on-keyboard per-key editor with 10 profile slots at flash 0x8080-0x8500. No per-layer lighting, no sleep dimming.
+
+## On-screen menu (round 4, subagent static RE; notes in its scratch file d_volume.md)
+
+* Navigation: Fn+= next (event 8/0xA), Fn+- previous (9/0xB), Fn+Enter select (0xC/0xD). Menu cursor byte `0x200001db`, items 0..9. Menu text and icons are bitmaps in external flash (not in the image).
+* Item 7 **Volume** (state 10, `0x11d2e`) is a host volume remote, not a level: Fn+= sends consumer Volume Up (0xE9), Fn+- Volume Down (0xEA) as report `03 lo hi` on EP2 (UART frame 0xA3 when wireless). No stored value, no audio pin. The green bar is part of the background bitmap and never moves. No HID report can set it. (H)
+* Other items: 1 connection view (display only), 2 OS mode (flash 0x8000), 3 effect 0..19 (resets brightness/speed), 4 colour (refused for effects 5, 7, 19), 5 brightness 0..5, 6 speed 0..5, 8 toggles a bitmap set (language or theme, M), 9 user picture/GIF mode (external flash 0x740100). Items 2-6 and 8 are stored in flash page 0x8000, which has no HID access.
+* Possible quirk: the OS-mode cursor may wrap at 2, making modes 2 and 3 unreachable from the menu (M).
