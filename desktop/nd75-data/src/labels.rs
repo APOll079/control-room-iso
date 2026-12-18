@@ -86,7 +86,9 @@ const MOD_NAMES: [(u8, &str); 8] = [
 ];
 
 /// (low, high, short name) in the order of the TS `CONSUMER` table.
-const CONSUMER_NAMES: [(u8, u8, &str); 17] = [
+const CONSUMER_NAMES: [(u8, u8, &str); 19] = [
+    (0x6f, 0x00, "BRT+"),
+    (0x70, 0x00, "BRT-"),
     (0xe9, 0x00, "VOL+"),
     (0xea, 0x00, "VOL-"),
     (0xe2, 0x00, "MUTE"),
@@ -131,6 +133,18 @@ pub fn is_unbound(b: &KeyBinding) -> bool {
 }
 
 /// Short readable label, e.g. "Ö", "Ctrl+C", "F13", "Volume up".
+/// Keyboard usages the firmware turns into a shortcut (from its code; not yet
+/// tried on hardware): (usage, label).
+pub const SHORTCUTS: [(u8, &str); 7] = [
+    (0x92, "Alt+Tab"),
+    (0x96, "Alt+Esc"),
+    (0x93, "Win+E"),
+    (0x94, "Win+Tab"),
+    (0x95, "Win+Q"),
+    (0x99, "Ctrl+Up"),
+    (0x9a, "Win+Space"),
+];
+
 pub fn binding_label(b: &KeyBinding, set: LegendSet) -> String {
     if is_unbound(b) {
         return "\u{2014}".into();
@@ -144,8 +158,11 @@ pub fn binding_label(b: &KeyBinding, set: LegendSet) -> String {
                 .collect();
             if b.usage_low != 0 {
                 parts.push(
-                    by_usage(set, b.usage_low)
-                        .map(|l| l.label)
+                    SHORTCUTS
+                        .iter()
+                        .find(|(u, _)| *u == b.usage_low)
+                        .map(|(_, n)| n.to_string())
+                        .or_else(|| by_usage(set, b.usage_low).map(|l| l.label))
                         .or_else(|| key_name(b.usage_low))
                         .unwrap_or_else(|| hex(b.usage_low)),
                 );
