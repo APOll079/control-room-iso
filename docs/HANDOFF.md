@@ -197,11 +197,11 @@ keyboard.
   get redraws at all. That's why "Keep updated" runs in `worker.rs`
   (`Keeper`, `recv_timeout` loop), not in `ScreenTab`. The UI only sends
   `Cmd::Keep(Option<Job>)` when the job changes.
-- **Keep updated semantics:** pressing it snapshots the current clock/weather
+- **Keep updated semantics:** pressing it snapshots the current weather, calendar or mail
   settings into `ScreenTab.keeping`. Changing colours/mode afterwards does
   not affect it until pressed again. "Show on keyboard" clears it (the
   keyboard then shows something else). Stop is in the Screen tab and in the
-  header ("Updating the clock on the keyboard · Stop"). Disconnect also stops.
+  header ("Updating the screen on the keyboard · Stop"). Disconnect also stops.
   `forget_kept()` on connect/disconnect makes the tab re-send the job.
 - Weather jobs use the **looked-up place** (`place.query`), not the raw text
   field, so typing doesn't trigger a fetch per keystroke. No job exists until
