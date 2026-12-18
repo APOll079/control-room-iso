@@ -20,6 +20,8 @@ const LONG_MS: u64 = 20;
 const KEYMAP_PACKET_MS: u64 = 50;
 /// The upload fails if the keyboard is silent this long between chunks.
 const STALL: Duration = Duration::from_millis(5000);
+/// How often a waiting upload checks whether to give up.
+const SLICE: Duration = Duration::from_millis(200);
 
 fn ms(n: u64) {
     sleep(Duration::from_millis(n));
@@ -400,6 +402,18 @@ impl Nd75Device {
         frame_delays: &[u8],
         progress: &mut dyn FnMut(usize, usize),
     ) -> Result<()> {
+        self.upload_image_cancel(rgb565, frame_delays, progress, &|| false)
+    }
+
+    /// Like [`Self::upload_image`], but gives up (with an error) as soon as
+    /// `cancel` returns true, checked every 200 ms while waiting.
+    pub fn upload_image_cancel(
+        &mut self,
+        rgb565: &[u8],
+        frame_delays: &[u8],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<()> {
         if self.screen.is_none() {
             return Err(Error::NoScreen);
         }
@@ -417,7 +431,19 @@ impl Nd75Device {
         let screen = self.screen.as_mut().ok_or(Error::NoScreen)?;
         screen.send_output(&chunks[0])?;
         for i in 0..total {
-            if screen.read_input(STALL)?.is_none() {
+            let mut got = false;
+            let mut waited = Duration::ZERO;
+            while waited < STALL {
+                if screen.read_input(SLICE)?.is_some() {
+                    got = true;
+                    break;
+                }
+                waited += SLICE;
+                if cancel() {
+                    return Err(Error::Unexpected("upload cancelled".into()));
+                }
+            }
+            if !got {
                 return Err(Error::Unexpected(format!(
                     "TFT upload stalled at chunk {i}/{total} (no ack for {}ms)",
                     STALL.as_millis()

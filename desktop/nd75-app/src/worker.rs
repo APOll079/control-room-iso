@@ -12,7 +12,9 @@ use nd75_protocol::rgb::RgbState;
 use nd75_protocol::settings_page::{debounce_preset, flags, sleep_preset, Flag};
 use nd75_protocol::tft::rgba_to_rgb565;
 use nd75_protocol::{Layer, Nd75Device, Packet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -134,6 +136,8 @@ pub enum Event {
 
 pub struct Worker {
     tx: Sender<Cmd>,
+    /// Commands sent and not yet picked up; a background upload gives way to them.
+    pending: Arc<AtomicUsize>,
     rx: Receiver<Event>,
 }
 
@@ -141,14 +145,17 @@ impl Worker {
     pub fn spawn(ctx: egui::Context) -> Self {
         let (tx, cmd_rx) = channel::<Cmd>();
         let (ev_tx, rx) = channel::<Event>();
+        let pending = Arc::new(AtomicUsize::new(0));
+        let p = pending.clone();
         thread::Builder::new()
             .name("nd75-usb".into())
-            .spawn(move || run(cmd_rx, ev_tx, ctx))
+            .spawn(move || run(cmd_rx, ev_tx, ctx, p))
             .expect("spawn USB thread");
-        Self { tx, rx }
+        Self { tx, pending, rx }
     }
 
     pub fn send(&self, cmd: Cmd) {
+        self.pending.fetch_add(1, Ordering::SeqCst);
         let _ = self.tx.send(cmd);
     }
 
@@ -157,7 +164,7 @@ impl Worker {
     }
 }
 
-fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
+fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context, pending: Arc<AtomicUsize>) {
     let mut dev: Option<Nd75Device> = None;
     let emit = |e: Event| {
         let _ = tx.send(e);
@@ -192,6 +199,9 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
                 Err(RecvTimeoutError::Disconnected) => break,
             },
         };
+        if cmd.is_some() {
+            pending.fetch_sub(1, Ordering::SeqCst);
+        }
         let mut cmd = cmd;
         if cmd.is_none() && watch_due.is_some_and(|t| Instant::now() >= t) {
             watch_due = Some(Instant::now() + WATCH_EVERY);
@@ -257,7 +267,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Event>, ctx: egui::Context) {
                 _ => {}
             }
         }
-        keep.run(dev.as_mut(), &emit);
+        keep.run(dev.as_mut(), &emit, &|| pending.load(Ordering::SeqCst) > 0);
         if let Some(d) = dev.as_mut() {
             d.close_if_open();
         }
@@ -501,7 +511,7 @@ impl Keeper {
         Some(self.due?.saturating_duration_since(Instant::now()))
     }
 
-    fn run(&mut self, dev: Option<&mut Nd75Device>, emit: &dyn Fn(Event)) {
+    fn run(&mut self, dev: Option<&mut Nd75Device>, emit: &dyn Fn(Event), busy: &dyn Fn() -> bool) {
         let Some(job) = self.job.clone() else { return };
         if let Some(rx) = &self.fetching {
             match rx.try_recv() {
@@ -556,14 +566,20 @@ impl Keeper {
         }
         let result = match dev {
             Some(d) => d
-                .upload_image(
+                .upload_image_cancel(
                     &rgba_to_rgb565(&frames.rgba),
                     &frames.delays,
                     &mut |sent, total| emit(Event::UploadProgress(sent, total)),
+                    busy,
                 )
                 .map_err(|e| e.to_string()),
             None => Err("Not connected".into()),
         };
+        if result.is_err() && busy() {
+            // Gave way to a command; try again right after it.
+            self.due = Some(Instant::now() + Duration::from_secs(1));
+            return;
+        }
         let ok = result.is_ok();
         self.last = ok.then_some(frames.rgba);
         emit(Event::Done {
