@@ -227,14 +227,6 @@ pub fn build_catalog(set: LegendSet) -> Vec<CatalogGroup> {
             "Screen brightness",
             &[("Brightness up", 0x6f, 0), ("Brightness down", 0x70, 0)],
         ),
-        group(
-            "Shortcuts",
-            Some("One key sends the whole combination. Windows shortcuts; not yet tried on hardware."),
-            crate::labels::SHORTCUTS
-                .iter()
-                .map(|(u, l)| plain(format!("sc-{u}"), l, KeyBinding::key(*u)))
-                .collect(),
-        ),
         cc_group(
             "Browser and apps",
             &[
@@ -364,7 +356,7 @@ mod search_tests {
 
     #[test]
     fn labels_ids_and_case() {
-        assert_eq!(find("ESC"), vec!["Esc", "Alt+Esc"]);
+        assert_eq!(find("ESC"), vec!["Esc"]);
         assert!(find("vol").contains(&"Volume up".to_string()));
         assert!(find("PLAY").contains(&"Play/pause".to_string()));
         assert_eq!(find("f13"), vec!["F13"]);
