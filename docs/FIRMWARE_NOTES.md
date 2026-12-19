@@ -376,3 +376,40 @@ configs always use the V1.01 numbering (108/107).
   percent every 15 s (cmd 0x20). Command semantics mostly undecoded.
 - Key kinds 5 (open program/site/send text, needs the PC driver) and 7 are
   not in our spec.
+
+### Round 7b: live stream, updater, driver deep dive (static)
+
+**Live `0x20` stream (safe if done like the driver; untested on hardware).**
+Frame: `04 20` with `[8]` = packet count, GET the ACK (required: that read runs
+the second stage that sets the live flag), N packets of 16 `[slot,R,G,B]` (R,G,B
+raw, no brightness scaling, slots 0 to 143, entry 0 of each packet a zero pad),
+`04 02`, GET. RAM only; the normal effect returns about 5 s after the last
+begin. The driver pauses 5 ms after the begin, 2 ms between packets, aborts a
+frame after 100 ms total, sends no `04 18` and no `04 F0`. Hazards: no config
+write within about 6 s of a live frame (the page is erased at begin, then the ISR
+eats the data); frames over 100 ms can drive a flash write at a stale base
+(hang until replug); after an aborted frame idle 2.2 s; never send `04 F0` per
+frame (it saves state to flash 0x8000); 0xF5 reads the LED values back and
+extends the window by 5 s. Safe test: version read, F5 read-back, one-packet
+frame (Esc red, about 5 s, reverts), one full frame, then 10 fps for 10 s.
+
+**Updater (Sonix ISP tool, flow type 9).** Bootloader VID/PID 0C45:7140, entered by
+the 8-byte magic in app mode. Commands 01 version, 02 password, 03 CodeSecurity,
+04 erase (whole 256 KB), 05 program (4096 packets, no addresses), 06 checksum
+(16-bit word sum), 07 run, 0B id. No read command anywhere: no firmware
+read-back over USB. Recovery needs a working USB stack in the image, or the BOOT
+pin (location on this PCB unknown). Same chip family patch precedent: AULA F108
+Pro, about 1.8 KB in free flash, call sites re-pointed to hooks.
+
+**Driver deep dive.** The 2.4G dongle frame is the radio-module frame the
+keyboard firmware already parses (cmd, len, chunk, 28 payload bytes, byte sum;
+commands for keymap, RGB, per-key, settings, macros, clock, music bars, reset);
+only device info (0x02) and battery percent (0x20) are readable; whether the
+real dongle forwards them is unknown. Key kinds: `[5,3]` disable, `[5,2,id]`
+open program / website / send text (the board only emits an input report, the PC
+driver acts), `[7,a,b,c]` multi-key (inert stub on the board), kind 4 is a real
+system-control report (Power, Sleep, Wake) that the driver never emits (avoid).
+No layer, toggle or profile kinds. Screen: up to 141 frames, driver sends
+delay_ms/2 (confirms the 2 ms tick), UI range 30 to 500 ms. Music rhythm uses
+the live stream; Ambilight samples the screen. Not in the driver: game mode,
+polling rate, NKRO, OS mode.
