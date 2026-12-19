@@ -389,8 +389,6 @@ connect, or the last successful write). The keyboard's per-key page is read once
 connection and never replaces unwritten edits. Recent colours, groups and the last
 effect are stored with the lighting settings.
 
-ISO `<` key: LED slot 111 (LED 85 by the firmware's ROM table, between Left Shift and
-Z). It is colourable in Per key but still not remappable (no keymap slot). Static
-analysis only; hardware test: paint it red and Write. Mirror left/right was left out.
-The ISO `#` key is still mapped to LED slot 67; the same analysis suggests slot 110
-(LED 75) is the real one. Not changed until tested on hardware.
+ISO `<` key: keymap slot 108 (firmware ROM table 0x1462c, usage 0x64 at 0x146d4;
+static analysis, remap untested on hardware), LED slot 111 (colour confirmed). ISO `#`:
+keymap slot 107, LED slot 110 (colour confirmed). Mirror left/right was left out.

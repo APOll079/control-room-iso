@@ -243,8 +243,8 @@ mod tests {
     #[test]
     fn the_iso_less_key_is_selectable_and_gradients_use_linear_light() {
         let l = layout(Variant::Iso);
-        assert!(all_keys(&l).contains(&111));
-        assert!(!all_keys(&layout(Variant::Ansi)).contains(&111));
+        assert!(all_keys(&l).contains(&108));
+        assert!(!all_keys(&layout(Variant::Ansi)).contains(&108));
         let sel: HashSet<usize> = all_keys(&l);
         let g = gradient(&l, &sel, [0, 0, 0], [255, 255, 255], Direction::Diagonal);
         let mid = g
