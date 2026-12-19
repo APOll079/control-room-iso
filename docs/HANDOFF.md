@@ -368,9 +368,6 @@ would change the answer. The `<` key started on this list.
   from-scratch Rust firmware, one commit). Nobody has shown a read-back of the
   flash, so a failed patch might not be recoverable. Parked, not ruled out: it would need a confirmed recovery path first (flash
   read-back, a bootloader entry that doesn't depend on the running firmware).
-- **Features QMK/VIA have that this firmware can't do:** more than two layers,
-  layer keys, tap-hold, tap dance, combos, leader, key overrides, caps word,
-  custom effects. The firmware reads a plain keycode table.
 - **Items the owner rejected:** a Shortcuts group in the keymap catalog (added,
   then removed), a battery bar, a clock every 5 minutes, keymap tester variants
   that were not asked for. "Language" screen setting (never worked upstream).
@@ -385,6 +382,35 @@ would change the answer. The `<` key started on this list.
   keyboard comes with" turned into no new layouts (nothing official found, the
   board ships without keycaps). Label sets stay: Swedish first, Danish, Finnish,
   Norwegian, French, German, UK, US.
+
+## QMK/VIA feature parity (what the app covers)
+
+The owner would settle for QMK/VIA parity. Status on the stock firmware, which
+reads a plain keycode table and can't run logic on top of it. Everything under
+"Not possible" is the current best guess (rule 10), and needs firmware changes.
+
+Have:
+- Per-key remap on two layers (Base, Fn) with media, mouse and brightness codes.
+- Macros: keys, mouse buttons, wheel, delays, run modes.
+- Per-key RGB colours, gradients, rainbow fills, the firmware's effects, brightness.
+- Save/load configs, named presets, change table, auto-backup, key tester.
+- Debounce, sleep, Win lock, Alt+Tab and Alt+F4 blocks, Fn lock.
+- Beyond VIA: the TFT screen and clock sync.
+
+Possible in the app, not built:
+- Screen/Fn-layer cheat sheet, profiles, tray module, scheduled dimming.
+
+Not possible without firmware changes:
+- More than two layers; layer keys (MO, TG, TO, LT).
+- Tap-hold (mod-tap, layer-tap), one-shot keys, tap dance, combos, leader key,
+  key overrides, caps word, repeat key, auto shift, sticky keys.
+- Custom RGB effects (section 9).
+- Reassigning the Fn-layer built-ins.
+- Mouse keys that move the cursor, encoders (the board has no knob).
+- Unicode, dynamic macros on the board, SOCD handling.
+
+Path if the owner wants more: patch the stock firmware (section 9, custom
+firmware). Third layer and tap-hold are the likeliest wins.
 
 ## 10. Firmware and protocol knowledge, in short
 
