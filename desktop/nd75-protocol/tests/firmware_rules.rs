@@ -222,3 +222,27 @@ fn versions_between_v101_and_v103_use_the_old_numbering() {
         drop(st);
     }
 }
+
+#[test]
+fn an_erased_board_with_blank_layers_can_be_remapped() {
+    for version in [12u8, 13] {
+        let (c, s, st) = FakeNd75::with_version(version);
+        let mut d = Nd75Device::new(c, Some(s));
+        {
+            let mut g = st.lock().unwrap();
+            g.base = [[0; 64]; KEYMAP_PACKET_COUNT];
+            g.fn_layer = [[0; 64]; KEYMAP_PACKET_COUNT];
+        }
+        d.firmware_version().unwrap();
+        for layer in [Layer::Base, Layer::Fn] {
+            let raw = d.read_keymap_raw(layer).unwrap();
+            assert!(raw_layer_problems(&raw).is_empty());
+            let patched = patch_slot(&raw, 1, [2, 0, 0x35, 0]);
+            d.write_keymap_raw(layer, &patched).unwrap();
+            let back = d.read_keymap_raw(layer).unwrap();
+            assert_eq!(read_slot_bytes(&back, 1), [2, 0, 0x35, 0]);
+            assert!(raw_layer_problems(&back).is_empty());
+        }
+        assert!(st.lock().unwrap().violations.is_empty());
+    }
+}

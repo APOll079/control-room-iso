@@ -256,6 +256,7 @@ impl Nd75Device {
         if self.iso_keys_moved {
             crate::keymap::swap_iso_keys(&mut l);
         }
+        crate::keymap::complete_blank_layer(&mut l);
         Ok(l)
     }
 

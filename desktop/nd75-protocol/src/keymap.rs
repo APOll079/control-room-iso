@@ -147,6 +147,18 @@ pub fn read_slot_bytes(packets: &Layer9, slot: usize) -> [u8; 4] {
     ]
 }
 
+/// A freshly erased board (after a firmware update) answers a keymap read
+/// with all zeros, terminator included: every key then uses the firmware
+/// default. Give such a layer its `AA 55` terminator so it can be patched and
+/// written like any other. A layer with any content is left alone.
+pub fn complete_blank_layer(l: &mut Layer9) {
+    if l.iter().all(|p| p.iter().all(|b| *b == 0)) {
+        let last = &mut l[KEYMAP_PACKET_COUNT - 1];
+        last[PACKET_SIZE - 2] = 0xaa;
+        last[PACKET_SIZE - 1] = 0x55;
+    }
+}
+
 /// Empty when the layer looks sane enough to patch and write back.
 pub fn raw_layer_problems(packets: &[Packet]) -> Vec<String> {
     let mut problems = Vec::new();
