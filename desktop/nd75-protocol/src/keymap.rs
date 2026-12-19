@@ -13,6 +13,21 @@ pub type Layer9 = [Packet; 9];
 
 const KEYS_PER_PACKET: usize = PACKET_SIZE / KEY_ENTRY_SIZE;
 
+/// Exchange the entries of the ISO `<` and `#` keys between the V1.01
+/// numbering (slots 108 and 107) and V1.03's (111 and 110). It swaps, so
+/// applying it twice gives the original, and the other slots are untouched.
+pub fn swap_iso_keys(l: &mut Layer9) {
+    for (a, b) in [(108usize, 111usize), (107, 110)] {
+        let (pa, oa) = (a / KEYS_PER_PACKET, (a % KEYS_PER_PACKET) * KEY_ENTRY_SIZE);
+        let (pb, ob) = (b / KEYS_PER_PACKET, (b % KEYS_PER_PACKET) * KEY_ENTRY_SIZE);
+        for i in 0..KEY_ENTRY_SIZE {
+            let t = l[pa][oa + i];
+            l[pa][oa + i] = l[pb][ob + i];
+            l[pb][ob + i] = t;
+        }
+    }
+}
+
 /// Wire bytes for one binding, e.g. Ctrl+C -> [2, 1, 6, 0].
 pub fn encode_binding(b: &KeyBinding) -> [u8; 4] {
     if b.page != KeyPage::Macro && b.usage_low == 0 && b.usage_high == 0 && b.modifiers == 0 {

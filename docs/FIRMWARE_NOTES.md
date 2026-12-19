@@ -348,8 +348,9 @@ doesn't match): code identical to V1.01, same dispatchers, **no new opcodes**.
 Changes: bcdDevice 0x0103 (opcode 05 page reports `03 01`); the matrix-to-slot
 table (0x1462c) moves the ISO `<` from slot 108 to **111** and `#` from 107 to
 **110**; one more Fn pair (`#` -> 0xDF, the factory colour test). Updating
-probably resets user pages: back up first. The app should read the version
-and use 108/107 on V1.01 and 111/110 on V1.03 (not done yet).
+probably resets user pages: back up first. The device layer reads the version
+(opcode 05, `[9]<<8|[8]` >= 0x0103) and swaps those entries so the app and saved
+configs always use the V1.01 numbering (108/107).
 
 **Windows driver (USB 36B5:2BA7)**
 - Same protocol as ours: `04 <op>` feature reports, 35 ms between commands,

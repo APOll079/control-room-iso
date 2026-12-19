@@ -121,3 +121,35 @@ fn a_settings_write_cut_short_leaves_the_factory_page() {
     assert!(s.in_data_phase());
     assert_ne!(s.settings, custom);
 }
+
+#[test]
+fn v103_keeps_the_iso_keys_in_the_old_numbering_for_the_app() {
+    // Firmware V1.03 holds `<` and `#` in slots 111 and 110; the device
+    // layer presents them as 108 and 107, like V1.01, and writes them back.
+    let (c, s, st) = FakeNd75::with_version(13);
+    let mut d = Nd75Device::new(c, Some(s));
+    d.firmware_version().unwrap();
+    let mut layer = d.read_keymap_raw(Layer::Base).unwrap();
+    assert_eq!(read_slot_bytes(&layer, 108), [0x02, 0, 0x64, 0]);
+    assert_eq!(read_slot_bytes(&layer, 107), [0x02, 0, 0x32, 0]);
+    assert_eq!(
+        read_slot_bytes(&st.lock().unwrap().base, 111),
+        [0x02, 0, 0x64, 0]
+    );
+    let new = encode_binding(&KeyBinding::key(key::Z));
+    layer = patch_slot(&layer, 108, new);
+    d.write_keymap_raw(Layer::Base, &layer).unwrap();
+    let s = st.lock().unwrap();
+    assert_eq!(read_slot_bytes(&s.base, 111), new);
+    assert_eq!(read_slot_bytes(&s.base, 108), [0; 4]);
+    drop(s);
+    assert_eq!(d.read_keymap_raw(Layer::Base).unwrap(), layer);
+}
+
+#[test]
+fn v101_numbering_is_untouched() {
+    let (mut d, st) = device();
+    d.firmware_version().unwrap();
+    let layer = d.read_keymap_raw(Layer::Base).unwrap();
+    assert_eq!(layer, st.lock().unwrap().base);
+}
