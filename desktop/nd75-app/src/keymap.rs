@@ -162,6 +162,8 @@ pub struct KeymapTab {
     testing: bool,
     down: std::collections::HashSet<usize>,
     seen: std::collections::HashSet<usize>,
+    /// Keys only known from the character they typed, held for a moment.
+    pulses: HashMap<usize, std::time::Instant>,
 }
 
 /// Open config: type a path, or pick from the saved configs.
@@ -258,6 +260,7 @@ impl KeymapTab {
             testing: false,
             down: Default::default(),
             seen: Default::default(),
+            pulses: Default::default(),
         }
     }
 
@@ -774,6 +777,7 @@ impl KeymapTab {
                 self.testing = tester;
                 self.down.clear();
                 self.seen.clear();
+                self.pulses.clear();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let t = match &self.read {
@@ -855,16 +859,16 @@ impl KeymapTab {
         if self.testing {
             ui.label(
                 RichText::new(
-                    "Press keys. Shift, Ctrl and Alt light both sides. The two ISO keys aren't reported.",
+                    "Press keys. Shift, Ctrl and Alt light both sides. Caps Lock, Fn and Win can't be seen.",
                 )
                 .color(MUTED),
             );
-            self.track_keys(ui.ctx(), layout);
+            self.track_keys(ui.ctx(), layout, legends);
             for s in &self.seen {
                 test_colors.insert(*s, egui::Color32::from_rgba_unmultiplied(0, 139, 119, 150));
             }
             for s in &self.down {
-                test_colors.insert(*s, theme::ACCENT);
+                test_colors.insert(*s, egui::Color32::from_rgb(0xff, 0x7a, 0x00));
             }
             ui.ctx().request_repaint();
         }
@@ -908,12 +912,40 @@ impl KeymapTab {
 
     /// Follow the OS key events: which board keys are held, and which have
     /// been pressed since the tester was switched on.
-    fn track_keys(&mut self, ctx: &egui::Context, layout: &LayoutDef) {
+    fn track_keys(&mut self, ctx: &egui::Context, layout: &LayoutDef, legends: LegendSet) {
         let map = match &self.read {
             ReadState::Ok(r) => Some(r.map(self.layer)),
             _ => None,
         };
         let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
+        // The two ISO keys have no key event; they are known by what they type.
+        let now = std::time::Instant::now();
+        for e in &events {
+            if let egui::Event::Text(t) = e {
+                for c in t.chars() {
+                    let u = nd75_data::typing::usage_of_char(c, legends);
+                    if let Some(u @ (0x32 | 0x64)) = u {
+                        for s in crate::key_tester::slots_for(layout, map, u) {
+                            self.pulses.insert(s, now);
+                            self.seen.insert(s);
+                        }
+                    }
+                }
+            }
+        }
+        let gone: Vec<usize> = self
+            .pulses
+            .iter()
+            .filter(|(_, t)| now.duration_since(**t) >= std::time::Duration::from_millis(250))
+            .map(|(s, _)| *s)
+            .collect();
+        for s in gone {
+            self.pulses.remove(&s);
+            self.down.remove(&s);
+        }
+        for s in self.pulses.keys() {
+            self.down.insert(*s);
+        }
         for e in events {
             if let egui::Event::Key {
                 key,
