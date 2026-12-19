@@ -164,6 +164,8 @@ pub struct KeymapTab {
 struct OpenDialog {
     official: bool,
     path: String,
+    /// Name for saving the keyboard's current keymap as a preset.
+    name: String,
     files: Vec<(std::path::PathBuf, String)>,
 }
 
@@ -193,6 +195,7 @@ impl OpenDialog {
         Self {
             official,
             path: String::new(),
+            name: String::new(),
             files,
         }
     }
@@ -502,6 +505,7 @@ impl KeymapTab {
         let mut open: Option<std::path::PathBuf> = None;
         let mut browse = false;
         let mut close = false;
+        let mut save_as: Option<String> = None;
         let title = if d.official {
             "Import official profile"
         } else {
@@ -533,6 +537,20 @@ impl KeymapTab {
                     }
                 });
                 ui.add_space(8.0);
+                if !d.official {
+                    ui.horizontal(|ui| {
+                        ui.add(
+                            egui::TextEdit::singleline(&mut d.name)
+                                .hint_text("Save the keyboard's keymap as…")
+                                .desired_width(340.0),
+                        );
+                        if theme::secondary(ui, "Save preset", !d.name.trim().is_empty()).clicked()
+                        {
+                            save_as = Some(d.name.trim().to_string());
+                        }
+                    });
+                    ui.add_space(8.0);
+                }
                 ui.label(RichText::new("Saved configs").color(MUTED).size(13.5));
                 if d.files.is_empty() {
                     ui.label(RichText::new("None yet.").color(MUTED));
@@ -551,6 +569,17 @@ impl KeymapTab {
                     close = true;
                 }
             });
+        if let Some(name) = save_as {
+            if let ReadState::Ok(r) = &self.read {
+                self.config_note = Some(
+                    match crate::config_file::save_named(&name, &r.raw_base, &r.raw_fn) {
+                        Ok(p) => (true, format!("Preset saved to {}", p.display())),
+                        Err(e) => (false, format!("Couldn't save the preset: {e}")),
+                    },
+                );
+            }
+            close = true;
+        }
         if browse {
             self.pick_config(ctx, d.official);
         } else if let Some(p) = open {
@@ -1182,6 +1211,31 @@ impl KeymapTab {
         let busy = matches!(self.write, WriteStatus::Busy(_));
         let from = key.map(|k| read_slot_bytes(read.raw(p.layer()), k.slot));
         let expect = Box::new(*read.raw(p.layer()));
+        // What a Load changes on the layer being written: key, now, new.
+        let load_rows: Vec<(String, String, String)> = match &p {
+            Pending::Load { layer, target, .. } => {
+                let now = read.raw(*layer);
+                changed_slots(now, target)
+                    .into_iter()
+                    .map(|s| {
+                        let name = layout
+                            .keys
+                            .iter()
+                            .find(|k| k.slot == s)
+                            .map(|k| printed_legend(k, legends).label)
+                            .unwrap_or_else(|| format!("slot {s}"));
+                        let show = |l: &Layer9| {
+                            binding_label(
+                                &nd75_protocol::keymap::decode_binding(read_slot_bytes(l, s)),
+                                legends,
+                            )
+                        };
+                        (name, show(now), show(target))
+                    })
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
         let mut confirm = false;
         let mut cancel = false;
         let mut save = false;
@@ -1225,6 +1279,23 @@ impl KeymapTab {
                     }
                     for l in lines {
                         ui.label(l);
+                    }
+                    if !load_rows.is_empty() {
+                        ui.add_space(6.0);
+                        egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                            egui::Grid::new("load-diff").num_columns(3).spacing([20.0, 5.0]).show(ui, |ui| {
+                                ui.label(RichText::new("Key").color(MUTED));
+                                ui.label(RichText::new("Now").color(MUTED));
+                                ui.label(RichText::new("New").color(MUTED));
+                                ui.end_row();
+                                for (k, a, b) in &load_rows {
+                                    ui.label(k);
+                                    ui.label(a);
+                                    ui.label(b);
+                                    ui.end_row();
+                                }
+                            });
+                        });
                     }
                     if !skipped.is_empty() {
                         ui.add_space(6.0);
