@@ -158,6 +158,10 @@ pub struct KeymapTab {
     open_dialog: Option<OpenDialog>,
     /// When the system file dialog was started.
     pick_started: Option<std::time::Instant>,
+    /// Key tester: keys held now and keys pressed since it was switched on.
+    testing: bool,
+    down: std::collections::HashSet<usize>,
+    seen: std::collections::HashSet<usize>,
 }
 
 /// Open config: type a path, or pick from the saved configs.
@@ -251,6 +255,9 @@ impl KeymapTab {
             official_next: false,
             open_dialog: None,
             pick_started: None,
+            testing: false,
+            down: Default::default(),
+            seen: Default::default(),
         }
     }
 
@@ -757,6 +764,17 @@ impl KeymapTab {
             if theme::segmented(ui, "Layer", &mut fn_on, &[(false, "Base"), (true, "Fn")]) {
                 self.layer = if fn_on { Layer::Fn } else { Layer::Base };
             }
+            let mut tester = self.testing;
+            if theme::segmented(
+                ui,
+                "Key tester",
+                &mut tester,
+                &[(false, "Off"), (true, "On")],
+            ) {
+                self.testing = tester;
+                self.down.clear();
+                self.seen.clear();
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let t = match &self.read {
                     ReadState::Ok(r) => format!("Read from the keyboard at {}", r.at),
@@ -833,6 +851,23 @@ impl KeymapTab {
             }
         }
 
+        let mut test_colors: HashMap<usize, egui::Color32> = HashMap::new();
+        if self.testing {
+            ui.label(
+                RichText::new(
+                    "Press keys. Shift, Ctrl and Alt light both sides. The two ISO keys aren't reported.",
+                )
+                .color(MUTED),
+            );
+            self.track_keys(ui.ctx(), layout);
+            for s in &self.seen {
+                test_colors.insert(*s, egui::Color32::from_rgba_unmultiplied(0, 139, 119, 150));
+            }
+            for s in &self.down {
+                test_colors.insert(*s, theme::ACCENT);
+            }
+            ui.ctx().request_repaint();
+        }
         let layer_now = self.layer;
         let can_swap = move |slot: usize| Self::can_swap(layer_now, slot);
         let swappable = (ok && !self.busy() && self.pending.is_none() && self.picker.is_none())
@@ -844,9 +879,9 @@ impl KeymapTab {
             overrides: &overrides,
             built_in: &built_in,
             fn_layer: self.layer == Layer::Fn,
-            colors: None,
-            clickable: true,
-            swappable,
+            colors: self.testing.then_some(&test_colors),
+            clickable: !self.testing,
+            swappable: if self.testing { None } else { swappable },
         }
         .show_drag(ui);
         if let Some(slot) = clicked {
@@ -869,6 +904,61 @@ impl KeymapTab {
 
         self.picker_ui(ui.ctx(), layout, legends);
         self.confirm_ui(ui.ctx(), layout, legends, send);
+    }
+
+    /// Follow the OS key events: which board keys are held, and which have
+    /// been pressed since the tester was switched on.
+    fn track_keys(&mut self, ctx: &egui::Context, layout: &LayoutDef) {
+        let map = match &self.read {
+            ReadState::Ok(r) => Some(r.map(self.layer)),
+            _ => None,
+        };
+        let (events, mods) = ctx.input(|i| (i.events.clone(), i.modifiers));
+        for e in events {
+            if let egui::Event::Key {
+                key,
+                physical_key,
+                pressed,
+                repeat: false,
+                ..
+            } = e
+            {
+                let Some(u) = crate::key_tester::usage_of(physical_key.unwrap_or(key)) else {
+                    continue;
+                };
+                for s in crate::key_tester::slots_for(layout, map, u) {
+                    if pressed {
+                        self.down.insert(s);
+                        self.seen.insert(s);
+                    } else {
+                        self.down.remove(&s);
+                    }
+                }
+            }
+        }
+        // The OS reports modifiers as a state, not as key events, and not per side.
+        let mut held = Vec::new();
+        for (on, pair) in [
+            (mods.shift, [0xe1, 0xe5]),
+            (mods.ctrl, [0xe0, 0xe4]),
+            (mods.alt, [0xe2, 0xe6]),
+        ] {
+            let slots: Vec<usize> = pair
+                .iter()
+                .flat_map(|u| crate::key_tester::slots_for(layout, map, *u))
+                .collect();
+            for s in slots {
+                if on {
+                    held.push(s);
+                } else {
+                    self.down.remove(&s);
+                }
+            }
+        }
+        for s in held {
+            self.down.insert(s);
+            self.seen.insert(s);
+        }
     }
 
     fn details(&mut self, ui: &mut Ui, k: &PhysicalKey, legends: LegendSet) {
