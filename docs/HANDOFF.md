@@ -31,9 +31,10 @@ Stated explicitly by the owner (Linux + Hyprland, fish) and still in force:
 1. **Never flash firmware.** Nothing in the app does. The vendor updater
    (`ND75_PCB_Firmware_ISO-HFD80CP100-1.14_V1.01_20240814_0x611B.exe`) is only
    ever read, never run. Custom firmware was discussed and parked (section 10).
-2. **Before any write to the real keyboard, tell the owner** so they can back
-   up (Keymap, Save config). The app now also auto-backs-up before each keymap
-   write (`~/Documents/ND75 configs/backups/`, newest 10 kept).
+2. **No need to warn before keymap writes.** The app backs up the keymap
+   automatically before each one (`~/Documents/ND75 configs/backups/`, newest 10
+   kept) and shows a change table first. Macro, settings and screen writes are
+   not backed up.
 3. **Design:** short UI copy and docs; the owner hates wordy text and
    explanations of things that explain themselves. No emoji, decorative icons,
    taglines, marketing copy, gradients, glows or pills. The soft teal look
@@ -57,7 +58,14 @@ Stated explicitly by the owner (Linux + Hyprland, fish) and still in force:
    Push with `git -c push.negotiate=true push -q origin main` (the "repository
    moved" notice is harmless). The owner pulls with their fish function
    `nd75up` (fetch, `git reset --hard origin/main`, `cargo run --release`).
-10. Cloud-sandbox limits: `gh` GraphQL is blocked (use REST), tag pushes and
+10. **Don't stop at "can't be done".** The `<` key was written off as
+    unremappable (no slot in the official layout) and turned out to be keymap
+    slot 108 once the firmware's key tables were read. Treat every dead end
+    below as the current best guess, not a ruling. Before telling the owner
+    something is impossible, say what was checked, how sure it is, and what
+    would settle it (a firmware table, a hardware test, a wev log), then try
+    that. The owner tests on real hardware and wants things pushed further.
+11. Cloud-sandbox limits: `gh` GraphQL is blocked (use REST), tag pushes and
     release creation return 403, only allow-listed hosts work (WebSearch works;
     manuals.plus and help.deskhero.ca could not be fetched).
 
@@ -318,13 +326,15 @@ ISO board, Swedish legends, wired USB, firmware V1.01.
 
 ## 9. Dead ends and decisions not to build (and why)
 
-Things that were tried, investigated or refused. Don't redo them.
+Things that were tried, investigated or refused, with what was found. Don't
+redo the work, but don't treat these as final either (rule 10): each says what
+would change the answer. The `<` key started on this list.
 
 - **Operating-system row (Windows/Mac) in Settings.** The 0x28 packet with
   `[3]=0x20` is ACKed and ignored by V1.01 (only the clock is parsed). Checked
   on hardware: no effect; Fn+A and Fn+S don't work either. OS mode is only
   settable from the keyboard's own screen menu (Windows or Mac only) and can't
-  be read. In Mac mode the Win key sends Alt_L (wev log). Row removed.
+  be read. In Mac mode the Win key sends Alt_L (wev log). Row removed. Would change it: a firmware path that reads the OS flag over HID (none found).
 - **Win lock sent via 0x28** was the same story. Win lock now uses settings
   page byte `[4]` and works.
 - **Sleep setting** counts only in wireless mode; over USB it has no visible
@@ -334,10 +344,11 @@ Things that were tried, investigated or refused. Don't redo them.
   gets `04 F6` = bucket 0 to 5, shown as "Battery n/5". The owner wants it
   unchanged. No more can be read over HID.
 - **Fn-layer built-ins (BT, RGB keys, brightness, reset).** Tied to physical
-  position through a ROM table; flash entries for them are never read. Can't
-  be reassigned or given to other keys.
+  position through a ROM table; flash entries for them are never read. Not
+  reassignable from the host so far. Would change it: finding a second code
+  path that consults flash for them, or a firmware patch.
 - **A clock drawn by the app.** Built, then removed at the owner's request.
-  A once-a-minute GIF clock is not feasible: frame delay is an 8-bit tick count
+  A once-a-minute GIF clock looked infeasible on static analysis: frame delay is an 8-bit tick count
   (about 0.5 s max), the animation always starts at frame 0, idle sleep freezes
   it, and every upload erases 16 flash sectors per frame (about 70 days of
   100k-cycle wear at one upload per minute, unmeasured). The keyboard's own
@@ -346,7 +357,7 @@ Things that were tried, investigated or refused. Don't redo them.
 - **Custom RGB effects.** The firmware plays a fixed effect list plus static
   per-key colours. An animation would need either opcode `0x20` (live RAM write;
   if its 50-tick window expires the code falls into a flash write with a stale
-  address, so it is forbidden) or rewriting the per-key flash page every frame.
+  address, so it is forbidden until its failure path is understood; a safe variant might exist) or rewriting the per-key flash page every frame.
 - **QMK/VIA.** Sonix SN32F290 has no known QMK port (SonixQMK lists other
   chips), the Bluetooth/2.4G module protocol is undocumented, and the screen,
   fuel gauge and RTC need drivers. Wired-only QMK is the best case and would
@@ -355,7 +366,8 @@ Things that were tried, investigated or refused. Don't redo them.
   for the same chip (AULA F108 Pro: about 1.8 KB of C in empty flash, flashed
   with the vendor flasher; a USB ISP flasher exists for AULA boards; one
   from-scratch Rust firmware, one commit). Nobody has shown a read-back of the
-  flash, so a failed patch might not be recoverable. Parked; research only.
+  flash, so a failed patch might not be recoverable. Parked, not ruled out: it would need a confirmed recovery path first (flash
+  read-back, a bootloader entry that doesn't depend on the running firmware).
 - **Features QMK/VIA have that this firmware can't do:** more than two layers,
   layer keys, tap-hold, tap dance, combos, leader, key overrides, caps word,
   custom effects. The firmware reads a plain keycode table.
