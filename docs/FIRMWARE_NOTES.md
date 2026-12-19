@@ -335,3 +335,43 @@ type 0 or a bad validity word keeps the ROM code.
 | , / . / ; | F0 / F1 / F2 | second light (invisible) |
 | Del | DB | screen backlight on/off |
 | X | 9F | second-light kill switch (invisible) |
+
+## Round 7: V1.03 firmware and Chilkey's Windows driver (static, nothing run)
+
+Files: `ND75_ISO_Driver-1.0.0.0.exe` (Inno Setup, Delphi installer around an MFC
+`DeviceDriver.exe`), updater for V1.03 (2025-06-11). Notes are in the
+scratchpad, summarised here.
+
+**Firmware V1.03** (the image whose word sum 0x25FD matches the filename; the
+hex inside the updater's zip is another board's build, USB 0C45:8801, and
+doesn't match): code identical to V1.01, same dispatchers, **no new opcodes**.
+Changes: bcdDevice 0x0103 (opcode 05 page reports `03 01`); the matrix-to-slot
+table (0x1462c) moves the ISO `<` from slot 108 to **111** and `#` from 107 to
+**110**; one more Fn pair (`#` -> 0xDF, the factory colour test). Updating
+probably resets user pages: back up first. The app should read the version
+and use 108/107 on V1.01 and 111/110 on V1.03 (not done yet).
+
+**Windows driver (USB 36B5:2BA7)**
+- Same protocol as ours: `04 <op>` feature reports, 35 ms between commands,
+  only the ACK byte is checked.
+- Uses opcodes we avoided: `0x20` as its normal real-time/music lighting
+  stream (`04 20`, `[8]`=8, then 8 packets about 2 ms apart, then `04 02`, no
+  `04 18` first, 100 ms per-packet watchdog), `0x23` (per-key static map) and
+  `0xF5` (reads LED colours back). Not yet checked against V1.01 behaviour.
+- Sends `04 F0` after keymap, RGB-state and per-key commits (not after
+  settings, macros, clock or screen). We send none and our writes work.
+- Layout XML: every key has `key_index == light_index`; `<` (0x64) = 111 and `#`
+  = 110, so the driver would write keymap slots 111/110, which is why its
+  tool can't remap them on V1.01. Brightness and speed range 0 to 5.
+- Settings page: byte 1 = 1, 2 to 4 checkboxes, 5 fn mode, 6 sleep (No sleep,
+  1, 5, 30 min: one count is about 100 ms), 8 debounce (levels 1 to 5, about
+  2 to 18 ms).
+- Screen: 4097-byte output reports acked by input reports, 300 ms timeout.
+- No Win/Mac, 0x38, 0xF6 or bootloader command anywhere: still no OS-mode
+  command.
+- **2.4G dongle (05AC:024F, MI_03)** speaks a different 32-byte protocol
+  (WriteFile/ReadFile, command byte + additive checksum). The driver sends
+  keymap, settings, clock, lighting and macros through it and polls battery
+  percent every 15 s (cmd 0x20). Command semantics mostly undecoded.
+- Key kinds 5 (open program/site/send text, needs the PC driver) and 7 are
+  not in our spec.
